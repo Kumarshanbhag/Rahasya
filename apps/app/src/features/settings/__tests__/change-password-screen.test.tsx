@@ -4,7 +4,7 @@ import { ChangePasswordScreen } from '../change-password-screen';
 
 const mockChange = jest.fn();
 jest.mock('@/features/session', () => ({
-  useSession: (select: (s: object) => unknown) => select({ email: 'priya@example.com', changeMasterPassword: mockChange }),
+  useSession: (select: (s: object) => unknown) => select({ changeMasterPassword: mockChange }),
 }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true } }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
@@ -21,11 +21,11 @@ async function fill(current: string, next: string, confirm: string) {
 
 beforeEach(() => mockChange.mockResolvedValue(undefined));
 
-it('checks the new password with the same rules as sign-up before changing anything', async () => {
+it('checks the new password with the same rules as setup before changing anything', async () => {
   await render(<ChangePasswordScreen />);
   await fill('', 'abcd', 'abcde');
   expect(screen.getByText('Enter your current master password')).toBeOnTheScreen();
-  expect(screen.getByText('Use at least 5 characters')).toBeOnTheScreen();
+  expect(screen.getByText('Use at least 12 characters')).toBeOnTheScreen();
   expect(screen.getByText("The passwords don't match")).toBeOnTheScreen();
   expect(mockChange).not.toHaveBeenCalled();
 });
@@ -37,12 +37,12 @@ it('asks for a password different from the current one', async () => {
   expect(mockChange).not.toHaveBeenCalled();
 });
 
-it('changes it, then explains that other devices were signed out', async () => {
+it('changes it, then explains which backups open with which password', async () => {
   await render(<ChangePasswordScreen />);
   await fill(CURRENT, NEXT, NEXT);
   expect(mockChange).toHaveBeenCalledWith(CURRENT, NEXT);
   expect(await screen.findByRole('header', { name: 'Master password changed' })).toBeOnTheScreen();
-  expect(screen.getByText(/other devices were signed out/)).toBeOnTheScreen();
+  expect(screen.getByText(/older backups still open with the old one/)).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
   expect(router.back).toHaveBeenCalled();
 });

@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import { Pressable, Text, TextInput, type TextInputProps, View } from 'react-native';
+import { Platform, Pressable, Text, TextInput, type TextInputProps, View } from 'react-native';
 import { Icon } from '../icons';
 import { useTheme } from '../theme';
 
@@ -37,6 +37,8 @@ export function TextField({ label, value, onChangeText, secret = false, error, h
           value={value}
           onChangeText={onChangeText}
           secureTextEntry={masked}
+          // A secret shown to check it stays a password to the keyboard, so it isn't learned or suggested later.
+          keyboardType={secret && !masked && Platform.OS === 'android' ? 'visible-password' : undefined}
           autoCapitalize="none"
           autoCorrect={false}
           placeholderTextColor={theme.color.muted}

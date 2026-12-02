@@ -5,7 +5,6 @@ import { useCallback, useState } from 'react';
 import { Linking, Pressable, Text, View } from 'react-native';
 import { useVault } from '@/features/vault';
 import { copySecret } from '@/lib/clipboard';
-import { useDesktop } from '@/lib/use-desktop';
 import { type Field, isHidden, TEMPLATES } from './entry';
 import { groupPath } from './groups';
 
@@ -56,8 +55,6 @@ type Props = {
 
 export function EntryScreen({ id: given, onClose = goBack, onEdit }: Props = {}) {
   const { color } = useTheme();
-  // Beside the list on a desktop there's nowhere to go back to: picking another entry replaces this one.
-  const desktop = !!useDesktop();
   const params = useLocalSearchParams<{ id: string }>();
   const id = given ?? params.id;
   const entry = useVault((s) => s.entries[id]);
@@ -110,17 +107,15 @@ export function EntryScreen({ id: given, onClose = goBack, onEdit }: Props = {})
   return (
     <Screen layout="top">
       <View className="gap-5">
-        <View className={`flex-row items-center ${desktop ? 'justify-end' : 'justify-between'}`}>
-          {!desktop && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              onPress={onClose}
-              className="size-11 items-center justify-center rounded-full bg-soft"
-            >
-              <Icon name="back" color={color.accent} />
-            </Pressable>
-          )}
+        <View className="flex-row items-center justify-between">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={onClose}
+            className="size-11 items-center justify-center rounded-full bg-soft"
+          >
+            <Icon name="back" color={color.accent} />
+          </Pressable>
           <View className="flex-row gap-2">
             <Pressable
               accessibilityRole="button"

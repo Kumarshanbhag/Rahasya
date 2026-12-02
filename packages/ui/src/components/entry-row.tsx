@@ -31,12 +31,10 @@ type Props = {
   highlight?: 'saved' | 'updated';
   /** Leaving the list after a delete: the text turns to cipher and the row fades. */
   leaving?: boolean;
-  /** The entry open in the desktop detail pane: tinted, with an accent bar on the left. */
-  selected?: boolean;
 };
 
 /** One entry in the vault list: initial, name and username, with copy-password on the row itself. */
-export function EntryRow({ name, subtitle, onPress, onCopy, onDelete, highlight, leaving = false, selected = false }: Props) {
+export function EntryRow({ name, subtitle, onPress, onCopy, onDelete, highlight, leaving = false }: Props) {
   const { color } = useTheme();
   const reduced = useReduced();
   const [hovered, setHovered] = useState(false);
@@ -82,9 +80,8 @@ export function EntryRow({ name, subtitle, onPress, onCopy, onDelete, highlight,
       <View
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => setHovered(false)}
-        className={`min-h-[72px] flex-row items-center gap-3 overflow-hidden rounded-card border pl-3.5 pr-2.5 ${selected ? 'border-accent bg-selected' : 'border-surface-edge bg-surface'}`}
+        className="min-h-[72px] flex-row items-center gap-3 overflow-hidden rounded-card border border-surface-edge bg-surface pl-3.5 pr-2.5"
       >
-        {selected && <View className="absolute bottom-0 left-0 top-0 w-[3px] bg-accent" />}
         {highlight && (
           <Animated.View className="absolute inset-0 rounded-card border-2 border-accent bg-selected" style={[{ pointerEvents: 'none' }, glowStyle]} />
         )}
@@ -92,7 +89,6 @@ export function EntryRow({ name, subtitle, onPress, onCopy, onDelete, highlight,
           accessibilityRole="button"
           accessibilityLabel={name}
           accessibilityHint="Opens the entry"
-          aria-selected={selected}
           accessibilityActions={onDelete ? [{ name: 'delete', label: 'Move to Trash' }] : undefined}
           onAccessibilityAction={(e) => e.nativeEvent.actionName === 'delete' && onDelete?.()}
           onPress={open}

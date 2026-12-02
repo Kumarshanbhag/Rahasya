@@ -1,254 +1,262 @@
-import { ApiError, type ApiClient } from '@rahasya/api-client';
-import { CRYPTO, LOCKOUT, WRAPPED_KEY_BYTES } from '@rahasya/config';
-import { createAccountKeys, fromBase64, ready, toBase64 } from '@rahasya/crypto';
-import type { SavedAccount } from '../device-store.types';
+import { CRYPTO, FINGERPRINT, LOCKOUT, WRAPPED_KEY_BYTES } from '@rahasya/config';
+import { createAccountKeys, fromBase64, openWithRecoveryKey, ready, sealJson, toBase64 } from '@rahasya/crypto';
+import type { Biometrics, SavedVault } from '../device-store.types';
 import { createSession, UnlockFailed } from '../session';
 
 const FAST = { memoryKiB: CRYPTO.argon2Min.memoryKiB, iterations: 1, parallelism: 1 };
 const PASSWORD = 'orbit candle mango thunder';
-const device = { name: 'Pixel 8', platform: 'android' as const };
-const tokens = { userId: 'u1', deviceId: 'd1', accessToken: 'jwt', refreshToken: 'r'.repeat(43), expiresIn: 900 };
+const DAY = 24 * 60 * 60 * 1000;
 
-function fakeDevice(saved: SavedAccount | null = null) {
+function fakeDevice(saved: SavedVault | null = null) {
   let value = saved;
   return {
     read: jest.fn(async () => value),
-    save: jest.fn(async (a: SavedAccount) => void (value = a)),
+    save: jest.fn(async (v: SavedVault) => void (value = v)),
     forget: jest.fn(async () => void (value = null)),
+    current: () => value,
   };
 }
 
-function fakeApi(overrides: Partial<ApiClient> = {}): jest.Mocked<ApiClient> {
+/** A phone's Keystore: keeps what was stored; `next` makes the following release fail, be cancelled, or find it gone. */
+function fakeBiometrics() {
+  let stored: Uint8Array | null = null;
+  const fake: Biometrics & { next: null | 'failed' | 'cancelled' | 'changed' } = {
+    next: null,
+    available: jest.fn(async () => true),
+    store: jest.fn(async (key: Uint8Array) => void (stored = key.slice())),
+    release: jest.fn(async (): ReturnType<Biometrics['release']> => {
+      const outcome = fake.next;
+      if (outcome) return outcome;
+      return stored ? stored.slice() : 'changed';
+    }),
+    confirm: jest.fn(async () => true),
+    forget: jest.fn(async () => void (stored = null)),
+  };
+  return fake;
+}
+
+function setup(saved: SavedVault | null = null) {
+  let time = Date.parse('2026-12-02T10:00:00Z');
+  let boot = time - 3 * DAY;
+  const device = fakeDevice(saved);
+  const biometrics = fakeBiometrics();
+  const session = createSession({ device, biometrics, kdfParams: FAST, now: () => time, bootTime: () => boot });
   return {
-    prelogin: jest.fn(),
-    register: jest.fn(async (body) => ({ ...tokens, wrappedVaultKey: body.wrappedVaultKey })),
-    login: jest.fn(),
-    refresh: jest.fn(),
-    logout: jest.fn(async () => undefined),
-    ...overrides,
-  } as jest.Mocked<ApiClient>;
+    session,
+    device,
+    biometrics,
+    later: (ms: number) => void (time += ms),
+    restartPhone: () => void (boot = time),
+  };
 }
 
-/** An account that already exists on the server, as sign-in would find it. */
-function existingAccount() {
-  const keys = createAccountKeys(PASSWORD, FAST);
-  const saved: SavedAccount = {
-    email: 'priya@example.com',
-    ...tokens,
-    kdfSalt: toBase64(keys.kdfSalt),
-    kdfParams: FAST,
-    wrappedVaultKey: toBase64(keys.wrappedVaultKey),
-  };
-  return { keys, saved };
+async function withVault() {
+  const t = setup();
+  await t.session.getState().setUp(PASSWORD);
+  return t;
 }
 
 beforeAll(() => ready());
 
 describe('starting the app', () => {
-  it('a device with no account is signed out', async () => {
-    const session = createSession({ api: fakeApi(), device: fakeDevice(), deviceInfo: device, kdfParams: FAST });
+  it('a phone with no vault starts at the beginning', async () => {
+    const { session } = setup();
     await session.getState().load();
-    expect(session.getState().status).toBe('signed-out');
+    expect(session.getState().status).toBe('no-vault');
   });
 
-  it('a device that was signed in starts locked, waiting for the master password', async () => {
-    const session = createSession({ api: fakeApi(), device: fakeDevice(existingAccount().saved), deviceInfo: device, kdfParams: FAST });
-    await session.getState().load();
-    expect(session.getState()).toMatchObject({ status: 'locked', email: 'priya@example.com' });
+  it('a phone with a vault starts locked', async () => {
+    const { session, device } = await withVault();
+    const again = createSession({ device, biometrics: fakeBiometrics(), kdfParams: FAST });
+    await again.getState().load();
+    expect(again.getState()).toMatchObject({ status: 'locked', vaultId: session.getState().vaultId });
   });
 });
 
-describe('creating an account', () => {
-  it('derives keys on the device and sends only the derived values, never the password', async () => {
-    const api = fakeApi();
-    const store = fakeDevice();
-    const session = createSession({ api, device: store, deviceInfo: device, kdfParams: FAST });
-    await session.getState().signUp('Priya@Example.com', PASSWORD);
-
-    const body = api.register.mock.calls[0]![0];
-    expect(JSON.stringify(api.register.mock.calls)).not.toContain(PASSWORD);
-    expect(body).toMatchObject({ email: 'priya@example.com', kdfParams: FAST, device });
-    expect(fromBase64(body.authKey)).toHaveLength(CRYPTO.keyBytes);
-    expect(fromBase64(body.wrappedVaultKey)).toHaveLength(WRAPPED_KEY_BYTES);
+describe('setting up', () => {
+  it('makes a vault key, keeps only its wrapped form and opens the vault, with nothing sent anywhere', async () => {
+    const { session, device } = await withVault();
+    const saved = device.current()!;
     expect(session.getState().status).toBe('unlocked');
-    expect(store.save).toHaveBeenCalledWith(expect.objectContaining({ email: 'priya@example.com', accessToken: 'jwt' }));
+    expect(fromBase64(saved.wrappedVaultKey)).toHaveLength(WRAPPED_KEY_BYTES);
+    expect(JSON.stringify(saved)).not.toContain(toBase64(session.getState().vaultKey!));
+    expect(JSON.stringify(saved)).not.toContain(PASSWORD);
+    expect(saved).toMatchObject({ fingerprint: false, failedUnlocks: 0, kdfParams: FAST });
   });
 });
 
-describe('signing in on a new device', () => {
-  it('fetches the salt, proves the password with the auth key and opens the vault key', async () => {
-    const { keys, saved } = existingAccount();
-    const api = fakeApi({
-      prelogin: jest.fn(async () => ({ kdfSalt: saved.kdfSalt, kdfParams: FAST })),
-      login: jest.fn(async () => ({ ...tokens, wrappedVaultKey: saved.wrappedVaultKey })),
-    });
-    const session = createSession({ api, device: fakeDevice(), deviceInfo: device, kdfParams: FAST });
-    await session.getState().signIn('priya@example.com', PASSWORD, '123456');
-
-    expect(api.login).toHaveBeenCalledWith({ email: 'priya@example.com', authKey: toBase64(keys.authKey), totpCode: '123456', device });
+describe('unlocking with the master password', () => {
+  it('opens the vault with the right password and wipes the key on lock', async () => {
+    const { session } = await withVault();
+    const key = session.getState().vaultKey!;
+    session.getState().lock();
+    expect(session.getState().status).toBe('locked');
+    expect(key.every((b) => b === 0)).toBe(true);
+    await session.getState().unlock(PASSWORD);
     expect(session.getState().status).toBe('unlocked');
-    expect(toBase64(session.getState().vaultKey!)).toBe(toBase64(keys.vaultKey));
   });
 
-  it('passes the server’s answer on when the password is wrong, and stays signed out', async () => {
-    const { saved } = existingAccount();
-    const api = fakeApi({
-      prelogin: jest.fn(async () => ({ kdfSalt: saved.kdfSalt, kdfParams: FAST })),
-      login: jest.fn(async () => Promise.reject(new ApiError(401, 'Incorrect master password', { triesLeft: 4 }))),
-    });
-    const session = createSession({ api, device: fakeDevice(), deviceInfo: device, kdfParams: FAST });
-    await session.getState().load();
-    await expect(session.getState().signIn('priya@example.com', 'wrong password!!', undefined)).rejects.toMatchObject({ triesLeft: 4 });
-    expect(session.getState().status).toBe('signed-out');
+  it('counts down the tries, then waits 30 s, doubling with each further failure, and remembers it after a restart', async () => {
+    const { session, device, later } = await withVault();
+    session.getState().lock();
+    for (let left = LOCKOUT.maxTries - 1; left > 0; left--) {
+      await expect(session.getState().unlock('wrong password here')).rejects.toMatchObject({ triesLeft: left });
+    }
+    await expect(session.getState().unlock('wrong password here')).rejects.toMatchObject({ triesLeft: 0, retryAfterMs: LOCKOUT.waitMs });
+    await expect(session.getState().unlock(PASSWORD)).rejects.toBeInstanceOf(UnlockFailed);
+    later(LOCKOUT.waitMs);
+    await expect(session.getState().unlock('wrong password here')).rejects.toMatchObject({ retryAfterMs: 2 * LOCKOUT.waitMs });
+
+    const restarted = createSession({ device, biometrics: fakeBiometrics(), kdfParams: FAST, now: () => Date.parse('2026-12-02T10:00:31Z') });
+    await restarted.getState().load();
+    await expect(restarted.getState().unlock(PASSWORD)).rejects.toBeInstanceOf(UnlockFailed);
   });
 });
 
-describe('unlocking on this device', () => {
-  async function lockedSession(now = () => Date.now()) {
-    const session = createSession({ api: fakeApi(), device: fakeDevice(existingAccount().saved), deviceInfo: device, kdfParams: FAST, now });
-    await session.getState().load();
-    return session;
+describe('fingerprint unlock', () => {
+  async function withFingerprint() {
+    const t = await withVault();
+    await t.session.getState().setFingerprint(true);
+    t.session.getState().lock();
+    return t;
   }
 
-  it('opens the vault offline with the right master password', async () => {
-    const session = await lockedSession();
-    await session.getState().unlock(PASSWORD);
+  it('releases the vault key from the Keystore', async () => {
+    const { session } = await withFingerprint();
+    expect(session.getState().fingerprint).toBe('ready');
+    expect(await session.getState().unlockWithFingerprint()).toBe('unlocked');
     expect(session.getState().status).toBe('unlocked');
   });
 
-  it('counts down the tries left, then makes the user wait 30 s', async () => {
-    let clock = 1_000_000;
-    const session = await lockedSession(() => clock);
-    for (let left = LOCKOUT.maxTries - 1; left >= 0; left--) {
-      await expect(session.getState().unlock('wrong password!!')).rejects.toMatchObject({ triesLeft: left });
-    }
-    const waiting = await session
-      .getState()
-      .unlock(PASSWORD)
-      .catch((e: unknown) => e);
-    expect(waiting).toBeInstanceOf(UnlockFailed);
-    expect(waiting).toMatchObject({ retryAfterMs: LOCKOUT.waitMs });
-    expect(session.getState().status).toBe('locked');
-
-    clock += LOCKOUT.waitMs;
-    await session.getState().unlock(PASSWORD);
-    expect(session.getState().status).toBe('unlocked');
-  });
-
-  it('locking forgets the vault key', async () => {
-    const session = await lockedSession();
+  it('asks for the master password after the phone restarts', async () => {
+    const { session, restartPhone } = await withFingerprint();
+    restartPhone();
+    expect(await session.getState().unlockWithFingerprint()).toBe('password');
     await session.getState().unlock(PASSWORD);
     session.getState().lock();
-    expect(session.getState()).toMatchObject({ status: 'locked', vaultKey: undefined });
+    expect(await session.getState().unlockWithFingerprint()).toBe('unlocked');
+  });
+
+  it('asks for the master password once a week', async () => {
+    const { session, later } = await withFingerprint();
+    later(FINGERPRINT.passwordEveryMs);
+    expect(await session.getState().unlockWithFingerprint()).toBe('password');
+  });
+
+  it('asks for the master password after 5 failed fingerprints', async () => {
+    const { session, biometrics } = await withFingerprint();
+    biometrics.next = 'failed';
+    for (let i = 1; i < FINGERPRINT.maxFailures; i++) expect(await session.getState().unlockWithFingerprint()).toBe('failed');
+    expect(await session.getState().unlockWithFingerprint()).toBe('password');
+    biometrics.next = null;
+    expect(await session.getState().unlockWithFingerprint()).toBe('password');
+  });
+
+  it('turns itself off when the phone’s fingerprints change', async () => {
+    const { session, biometrics, device } = await withFingerprint();
+    biometrics.next = 'changed';
+    expect(await session.getState().unlockWithFingerprint()).toBe('changed');
+    expect(session.getState().fingerprint).toBe('off');
+    expect(device.current()!.fingerprint).toBe(false);
+  });
+
+  it('a cancelled prompt changes nothing', async () => {
+    const { session, biometrics } = await withFingerprint();
+    biometrics.next = 'cancelled';
+    expect(await session.getState().unlockWithFingerprint()).toBe('cancelled');
+    expect(session.getState().fingerprint).toBe('ready');
   });
 });
 
-it('signing out ends the server session and forgets this device', async () => {
-  const api = fakeApi();
-  const store = fakeDevice(existingAccount().saved);
-  const session = createSession({ api, device: store, deviceInfo: device, kdfParams: FAST });
-  await session.getState().load();
-  await session.getState().signOut();
-  expect(api.logout).toHaveBeenCalledWith('jwt');
-  expect(store.forget).toHaveBeenCalled();
-  expect(session.getState().status).toBe('signed-out');
-});
-
-describe('calling the API with the session', () => {
-  async function signedIn(api: jest.Mocked<ApiClient>, store = fakeDevice(existingAccount().saved)) {
-    const session = createSession({ api, device: store, deviceInfo: device, kdfParams: FAST });
-    await session.getState().load();
-    return { session, store };
-  }
-  const expired = () => Promise.reject(new ApiError(401, 'Unauthorized'));
-
-  it('sends the current access token', async () => {
-    const { session } = await signedIn(fakeApi());
-    const call = jest.fn(async (token: string) => token);
-    expect(await session.getState().authorized(call)).toBe('jwt');
-  });
-
-  it('refreshes an expired token once, saves the new ones and retries', async () => {
-    const api = fakeApi({ refresh: jest.fn(async () => ({ accessToken: 'jwt-2', refreshToken: 'n'.repeat(43), expiresIn: 900 })) });
-    const { session, store } = await signedIn(api);
-    const call = jest.fn((token: string) => (token === 'jwt' ? expired() : Promise.resolve('ok')));
-    expect(await session.getState().authorized(call)).toBe('ok');
-    expect(api.refresh).toHaveBeenCalledWith('r'.repeat(43));
-    expect(call).toHaveBeenLastCalledWith('jwt-2');
-    expect(store.save).toHaveBeenLastCalledWith(expect.objectContaining({ accessToken: 'jwt-2', refreshToken: 'n'.repeat(43) }));
-  });
-
-  it('shares one refresh between calls that expire together, because a refresh token works only once', async () => {
-    const api = fakeApi({ refresh: jest.fn(async () => ({ accessToken: 'jwt-2', refreshToken: 'n'.repeat(43), expiresIn: 900 })) });
-    const { session } = await signedIn(api);
-    const call = (token: string) => (token === 'jwt' ? expired() : Promise.resolve(token));
-    await Promise.all([session.getState().authorized(call), session.getState().authorized(call), session.getState().authorized(call)]);
-    expect(api.refresh).toHaveBeenCalledTimes(1);
-  });
-
-  it('signs out locally when the refresh is refused: this device was signed out elsewhere', async () => {
-    const api = fakeApi({ refresh: jest.fn(expired) });
-    const { session, store } = await signedIn(api);
-    await expect(session.getState().authorized(expired)).rejects.toMatchObject({ status: 401, message: 'This device was signed out. Sign in again.' });
-    expect(session.getState().status).toBe('signed-out');
-    expect(store.forget).toHaveBeenCalled();
-  });
-
-  it('passes other errors straight through', async () => {
-    const { session } = await signedIn(fakeApi());
-    await expect(session.getState().authorized(() => Promise.reject(new ApiError(403, 'This account is locked')))).rejects.toMatchObject({ status: 403 });
-    expect(session.getState().status).toBe('locked');
-  });
-});
-
-describe('changing the master password', () => {
-  const NEW_PASSWORD = 'lantern pebble saffron quiet';
-
-  async function unlocked(api = fakeApi({ rotateKey: jest.fn(async () => undefined) })) {
-    const account = existingAccount();
-    const store = fakeDevice(account.saved);
-    const session = createSession({ api, device: store, deviceInfo: device, kdfParams: FAST });
-    await session.getState().load();
-    await session.getState().unlock(PASSWORD);
-    return { session, store, api, account };
-  }
-
-  it('proves the current password, sends the new derived values and keeps the vault open', async () => {
-    const { session, store, api, account } = await unlocked();
-    await session.getState().changeMasterPassword(PASSWORD, NEW_PASSWORD);
-
-    const body = api.rotateKey.mock.calls[0]![1];
-    expect(api.rotateKey).toHaveBeenCalledWith('jwt', expect.anything());
-    expect(body.currentAuthKey).toBe(toBase64(account.keys.authKey));
-    expect(body.authKey).not.toBe(body.currentAuthKey);
-    expect(fromBase64(body.wrappedVaultKey)).toHaveLength(WRAPPED_KEY_BYTES);
-    expect(JSON.stringify(body)).not.toContain(NEW_PASSWORD);
-
-    const saved = store.save.mock.calls.at(-1)![0];
-    expect(saved).toMatchObject({ kdfSalt: body.kdfSalt, wrappedVaultKey: body.wrappedVaultKey, accessToken: 'jwt' });
-    expect(session.getState().status).toBe('unlocked');
-
+describe('the master password and recovery key', () => {
+  it('changes the master password: the new one opens the vault, the old one doesn’t', async () => {
+    const { session } = await withVault();
+    await expect(session.getState().changeMasterPassword('not my password', 'a new strong passphrase here')).rejects.toThrow('Incorrect master password');
+    await session.getState().changeMasterPassword(PASSWORD, 'a new strong passphrase here');
     session.getState().lock();
     await expect(session.getState().unlock(PASSWORD)).rejects.toBeInstanceOf(UnlockFailed);
-    await session.getState().unlock(NEW_PASSWORD);
+    await session.getState().unlock('a new strong passphrase here');
     expect(session.getState().status).toBe('unlocked');
   });
 
-  it('refuses a wrong current password without sending or saving anything', async () => {
-    const { session, store, api } = await unlocked();
-    const saves = store.save.mock.calls.length;
-    await expect(session.getState().changeMasterPassword('not the password', NEW_PASSWORD)).rejects.toThrow('Incorrect master password');
-    expect(api.rotateKey).not.toHaveBeenCalled();
-    expect(store.save.mock.calls.length).toBe(saves);
+  it('makes a recovery key that opens the vault key; the phone keeps only the locked copy', async () => {
+    const { session, device } = await withVault();
+    const text = await session.getState().makeRecoveryKey();
+    const saved = device.current()!;
+    expect(session.getState().hasRecoveryKey).toBe(true);
+    expect(JSON.stringify(saved)).not.toContain(text);
+    expect(toBase64(openWithRecoveryKey(text, fromBase64(saved.recoveryWrappedVaultKey!)))).toBe(toBase64(session.getState().vaultKey!));
   });
 
-  it('keeps the old password when the server refuses the change', async () => {
-    const { session, store } = await unlocked(fakeApi({ rotateKey: jest.fn(async () => Promise.reject(new ApiError(400, "Can't reach Rahasya."))) }));
-    const saves = store.save.mock.calls.length;
-    await expect(session.getState().changeMasterPassword(PASSWORD, NEW_PASSWORD)).rejects.toThrow("Can't reach Rahasya.");
-    expect(store.save.mock.calls.length).toBe(saves);
+  it('confirms it’s you with the master password, or a fingerprint when that is on', async () => {
+    const { session } = await withVault();
+    expect(await session.getState().confirm('wrong password here')).toBe(false);
+    expect(await session.getState().confirm(PASSWORD)).toBe(true);
+    expect(await session.getState().confirm()).toBe(false);
+    await session.getState().setFingerprint(true);
+    expect(await session.getState().confirm()).toBe(true);
+  });
+});
+
+describe('vaults from backups', () => {
+  function backupKeys(password: string) {
+    const keys = createAccountKeys(password, FAST);
+    return {
+      vaultKey: keys.vaultKey,
+      header: {
+        vaultId: 'v-from-backup',
+        kdfSalt: toBase64(keys.kdfSalt),
+        kdfParams: FAST,
+        wrappedVaultKey: toBase64(keys.wrappedVaultKey),
+        passwordChangedAt: '2026-11-01T00:00:00.000Z',
+        keyCheck: toBase64(sealJson(keys.vaultKey, 'rahasya')),
+      },
+    };
+  }
+
+  it('restores a backup as this phone’s vault, keeping its master password', async () => {
+    const { session } = setup();
+    await session.getState().load();
+    const { vaultKey, header } = backupKeys(PASSWORD);
+    await session.getState().restore(header, vaultKey);
+    expect(session.getState()).toMatchObject({ status: 'unlocked', vaultId: 'v-from-backup' });
     session.getState().lock();
     await session.getState().unlock(PASSWORD);
-    expect(session.getState().status).toBe('unlocked');
+  });
+
+  it('restores with a new master password after the recovery key was used', async () => {
+    const { session } = setup();
+    const { vaultKey, header } = backupKeys(PASSWORD);
+    await session.getState().restore(header, vaultKey, 'a brand new passphrase');
+    session.getState().lock();
+    await expect(session.getState().unlock(PASSWORD)).rejects.toBeInstanceOf(UnlockFailed);
+    await session.getState().unlock('a brand new passphrase');
+  });
+
+  it('replacing a vault already on the phone removes its fingerprint key and wipes its key', async () => {
+    const { session, biometrics } = await withVault();
+    await session.getState().setFingerprint(true);
+    const oldKey = session.getState().vaultKey!;
+    const { vaultKey, header } = backupKeys('the other vault password');
+    await session.getState().restore(header, vaultKey);
+    expect(session.getState()).toMatchObject({ status: 'unlocked', vaultId: 'v-from-backup', fingerprint: 'off' });
+    expect(biometrics.forget).toHaveBeenCalled();
+    expect(oldKey.every((b) => b === 0)).toBe(true);
+  });
+
+  it('refuses a key that doesn’t open the backup', async () => {
+    const { session } = setup();
+    const { header } = backupKeys(PASSWORD);
+    await expect(session.getState().restore(header, new Uint8Array(32).fill(1))).rejects.toThrow('This key doesn’t open this backup');
+  });
+
+  it('adopts a newer master password from a merged backup, but only for this same vault', async () => {
+    const { session } = setup();
+    const { vaultKey, header } = backupKeys(PASSWORD);
+    await session.getState().restore(header, vaultKey);
+    const changed = createAccountKeys('changed on the other phone', FAST); // a different vault key: another vault
+    const otherVault = { ...header, kdfSalt: toBase64(changed.kdfSalt), wrappedVaultKey: toBase64(changed.wrappedVaultKey) };
+    await expect(session.getState().adoptPassword(otherVault, 'changed on the other phone')).rejects.toThrow('This backup belongs to a different vault');
+    await expect(session.getState().adoptPassword(header, 'wrong password here')).rejects.toThrow('Incorrect master password');
   });
 });

@@ -6,44 +6,28 @@ import { useAutoLockSetting } from '@/features/session/auto-lock';
 import { useThemeChoice } from '@/theme/theme-choice';
 import { SettingsScreen } from '../settings-screen';
 
-const mockSignOut = jest.fn();
-const mockApi = {
-  listDevices: jest.fn(),
-  signOutDevice: jest.fn(),
-  recoveryStatus: jest.fn(async () => ({ optedIn: false })),
-  myRecoveries: jest.fn(async () => []),
+const mockSetFingerprint = jest.fn();
+const mockLock = jest.fn();
+const mockState = {
+  fingerprint: 'off' as string,
+  hasRecoveryKey: false,
+  lastBackup: undefined as undefined | { at: string; entries: number },
+  fingerprintAvailable: jest.fn(async () => true),
+  setFingerprint: mockSetFingerprint,
+  lock: mockLock,
 };
-const mockAuthorized = (call: (token: string) => Promise<unknown>) => call('jwt');
 jest.mock('@/features/session', () => ({
-  useSession: (select: (s: object) => unknown) => select({ email: 'priya@example.com', signOut: mockSignOut, authorized: mockAuthorized }),
+  useSession: (select: (s: object) => unknown) => select(mockState),
+  session: { getState: () => mockState },
 }));
-jest.mock('@/lib/api', () => ({
-  get api() {
-    return mockApi;
-  },
-}));
-jest.mock('@/lib/device-info', () => ({ deviceInfo: { name: 'Chrome on the web', platform: 'web' } }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true } }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 
-const devices = [
-  { id: 'd1', name: 'Chrome on the web', platform: 'web', createdAt: '2026-10-01T00:00:00Z', lastSeenAt: '2026-10-07T00:00:00Z', current: true },
-  { id: 'd2', name: 'Android 15', platform: 'android', createdAt: '2026-10-02T00:00:00Z', lastSeenAt: '2026-10-06T00:00:00Z', current: false },
-];
-
 beforeEach(async () => {
   jest.spyOn(ReactNative, 'useColorScheme').mockReturnValue('light');
-  mockApi.listDevices.mockResolvedValue(devices);
-  mockApi.signOutDevice.mockResolvedValue(undefined);
-  mockSignOut.mockResolvedValue(undefined);
+  mockSetFingerprint.mockResolvedValue(undefined);
+  Object.assign(mockState, { fingerprint: 'off', hasRecoveryKey: false, lastBackup: undefined });
   await act(() => useThemeChoice.setState({ mode: 'auto', nightTheme: 'glass-wallet' }));
-});
-
-it('shows who is signed in and on which device', async () => {
-  await render(<SettingsScreen />);
-  expect(screen.getByRole('header', { name: 'Settings' })).toBeOnTheScreen();
-  expect(screen.getByText('priya@example.com')).toBeOnTheScreen();
-  expect(screen.getAllByText('Chrome on the web').length).toBeGreaterThan(0);
 });
 
 it('chooses a theme: a night theme switches to Dark, Daylight to Light', async () => {
@@ -69,36 +53,28 @@ it('chooses a theme: a night theme switches to Dark, Daylight to Light', async (
   await waitFor(() => expect(useThemeChoice.getState().mode).toBe('auto'));
 });
 
-it('lists signed-in devices and signs another one out', async () => {
+it('turns fingerprint unlock on, and shows whether it is on', async () => {
   await render(<SettingsScreen />);
-  expect(await screen.findByText('Android 15')).toBeOnTheScreen();
-  expect(screen.getByText('This device')).toBeOnTheScreen();
-  expect(screen.queryByRole('button', { name: 'Sign out Chrome on the web' })).toBeNull();
-
-  await fireEvent.press(screen.getByRole('button', { name: 'Sign out Android 15' }));
-  expect(mockApi.signOutDevice).toHaveBeenCalledWith('jwt', 'd2');
-  await waitFor(() => expect(screen.queryByText('Android 15')).toBeNull());
+  await fireEvent.press(await screen.findByRole('button', { name: 'Fingerprint unlock, Off' }));
+  expect(mockSetFingerprint).toHaveBeenCalledWith(true);
 });
 
-it('says so when the devices can’t be loaded', async () => {
-  mockApi.listDevices.mockRejectedValue(new Error("Can't reach Rahasya. Check your connection and try again."));
+it('opens the master password, recovery key and backup pages', async () => {
+  mockState.lastBackup = { at: '2026-11-20T10:00:00.000Z', entries: 12 };
   await render(<SettingsScreen />);
-  expect(await screen.findByText("Can't reach Rahasya. Check your connection and try again.")).toBeOnTheScreen();
-});
-
-it('opens two-step sign-in and changing the master password', async () => {
-  await render(<SettingsScreen />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Two-step sign-in' }));
-  expect(router.push).toHaveBeenCalledWith('/settings/two-step');
   await fireEvent.press(screen.getByRole('button', { name: 'Change master password' }));
   expect(router.push).toHaveBeenCalledWith('/settings/master-password');
+  await fireEvent.press(screen.getByRole('button', { name: 'Recovery key, None' }));
+  expect(router.push).toHaveBeenCalledWith('/settings/recovery-key');
+  await fireEvent.press(screen.getByRole('button', { name: `Backup and restore, Last ${new Date('2026-11-20T10:00:00.000Z').toLocaleDateString()}` }));
+  expect(router.push).toHaveBeenCalledWith('/settings/backup');
 });
 
-it('signs out of this device and returns to the welcome screen', async () => {
+it('locks the vault now', async () => {
   await render(<SettingsScreen />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Sign out of this device' }));
-  expect(mockSignOut).toHaveBeenCalled();
-  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/welcome'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Lock now' }));
+  expect(mockLock).toHaveBeenCalled();
+  expect(router.replace).toHaveBeenCalledWith('/unlock');
 });
 
 it('chooses how long the vault stays open while untouched', async () => {
@@ -107,4 +83,11 @@ it('chooses how long the vault stays open while untouched', async () => {
   expect(screen.getByRole('radio', { name: '5 min', checked: true })).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('radio', { name: '15 min' }));
   expect(useAutoLockSetting.getState().minutes).toBe(15);
+});
+
+it('chooses whether leaving the app locks at once or after 30 s', async () => {
+  useAutoLockSetting.setState({ background: 'immediately' });
+  await render(<SettingsScreen />);
+  await fireEvent.press(screen.getByRole('radio', { name: 'After 30 s' }));
+  expect(useAutoLockSetting.getState().background).toBe('grace');
 });

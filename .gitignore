@@ -7,12 +7,11 @@ coverage/
 .env.*
 !.env.example
 .DS_Store
-apps/api/src/generated/
 
 # Documentation: only the key files are tracked
 docs/*
 !docs/SPEC.md
-!docs/DEPLOYMENT.md
+!docs/ARTIFACTS.md
 Documentation/
 *.docx
 *.pdf
@@ -20,10 +19,7 @@ Documentation/
 !/README.md
 !/CLAUDE.md
 !/docs/SPEC.md
-!/docs/DEPLOYMENT.md
-!/apps/api/README.md
-!/apps/admin/CLAUDE.md
-!/apps/admin/AGENTS.md
+!/docs/ARTIFACTS.md
 
 # Editor and AI-assistant files
 .agents/

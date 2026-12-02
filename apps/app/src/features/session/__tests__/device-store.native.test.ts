@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { deviceStore } from '../device-store.native';
-import type { SavedAccount } from '../device-store.types';
+import type { SavedVault } from '../device-store.types';
 
 jest.mock('expo-secure-store', () => {
   const values = new Map<string, string>();
@@ -11,25 +11,30 @@ jest.mock('expo-secure-store', () => {
   };
 });
 
-const account: SavedAccount = {
-  email: 'priya@example.com',
-  userId: 'u1',
-  deviceId: 'd1',
+const account: SavedVault = {
+  vaultId: 'v1',
   kdfSalt: 'AAECAwQFBgcICQoLDA0ODw==',
   kdfParams: { memoryKiB: 65536, iterations: 3, parallelism: 1 },
   wrappedVaultKey: 'AQE=',
-  accessToken: 'jwt',
-  refreshToken: 'r'.repeat(43),
+  passwordChangedAt: '2026-12-01T00:00:00.000Z',
+  keyCheck: 'AQE=',
+  createdAt: '2026-12-01T00:00:00.000Z',
+  fingerprint: false,
+  passwordTypedAt: 0,
+  bootTime: null,
+  failedUnlocks: 0,
+  waitUntil: 0,
+  failedFingerprints: 0,
 };
 
-it('keeps the account in Android secure storage between launches', async () => {
+it('keeps the vault record in Android secure storage between launches', async () => {
   expect(await deviceStore.read()).toBeNull();
   await deviceStore.save(account);
   expect(await deviceStore.read()).toEqual(account);
-  expect(SecureStore.setItemAsync).toHaveBeenCalledWith('rahasya.account', JSON.stringify(account));
+  expect(SecureStore.setItemAsync).toHaveBeenCalledWith('rahasya.vault-record', JSON.stringify(account));
 });
 
-it('forgets everything on sign-out', async () => {
+it('forgets the record when asked', async () => {
   await deviceStore.save(account);
   await deviceStore.forget();
   expect(await deviceStore.read()).toBeNull();

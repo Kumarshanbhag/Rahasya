@@ -1,5 +1,5 @@
 /** Stable id used in code, in the generated CSS and when the user's choice is saved on the device. */
-export type ThemeId = 'glass-wallet' | 'daylight' | 'holographic' | 'console';
+export type ThemeId = 'glass-wallet' | 'daylight' | 'holographic';
 
 /** The themes a user can pick for night time; daytime is always Daylight. */
 export type NightThemeId = 'glass-wallet' | 'holographic';

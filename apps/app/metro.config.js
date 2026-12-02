@@ -7,5 +7,5 @@ const config = getDefaultConfig(__dirname);
 module.exports = withUniwindConfig(config, {
   cssEntryFile: './src/global.css',
   dtsFile: './src/uniwind-types.d.ts',
-  extraThemes: ['glass-wallet', 'daylight', 'holographic', 'console'],
+  extraThemes: ['glass-wallet', 'daylight', 'holographic'],
 });

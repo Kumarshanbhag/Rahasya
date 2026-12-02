@@ -15,30 +15,38 @@ export type StoredItem = {
   updatedAt: string;
   deletedAt: string | null;
 };
-export type StoredGroup = { parentId: string | null; nameEnc: string; sortOrder: number; createdAt: string };
-export type StoredLabel = { nameEnc: string; createdAt: string };
+/** `updatedAt` (set on every rename) lets a merge keep the newer name. */
+export type StoredGroup = { parentId: string | null; nameEnc: string; sortOrder: number; createdAt: string; updatedAt?: string };
+export type StoredLabel = { nameEnc: string; createdAt: string; updatedAt?: string };
 export type StoredVault = {
   /** Goes up by one with every change, so later merges can tell which copy is newer. */
   revision: number;
   items: Record<string, StoredItem>;
   groups: Record<string, StoredGroup>;
   labels: Record<string, StoredLabel>;
+  /**
+   * Entries deleted forever, and deleted groups and labels, with when: carried in backups so the deletion reaches
+   * other phones instead of the thing coming back from an older copy.
+   */
+  removed?: Record<string, string>;
 };
 
 export type VaultDisk = {
-  read(owner: string): Promise<StoredVault | null>;
-  write(owner: string, vault: StoredVault): Promise<void>;
+  read(vaultId: string): Promise<StoredVault | null>;
+  write(vaultId: string, vault: StoredVault): Promise<void>;
+  remove(vaultId: string): Promise<void>;
 };
 
-const key = (owner: string) => `rahasya.vault.${owner}`;
+const key = (vaultId: string) => `rahasya.vault.${vaultId}`;
 
 // ponytail: one encrypted document rewritten on every change; fine for a few thousand entries. Move to expo-sqlite rows
 // if saving ever feels slow or a vault nears Android's 6 MB AsyncStorage default.
-/** The phone's own storage: SQLite-backed AsyncStorage on Android, localStorage in a browser. One vault per account. */
+/** The phone's own storage: SQLite-backed AsyncStorage on Android, localStorage in a browser. Keyed by vault id. */
 export const vaultDisk: VaultDisk = {
-  async read(owner) {
-    const raw = await AsyncStorage.getItem(key(owner));
+  async read(vaultId) {
+    const raw = await AsyncStorage.getItem(key(vaultId));
     return raw ? (JSON.parse(raw) as StoredVault) : null;
   },
-  write: (owner, vault) => AsyncStorage.setItem(key(owner), JSON.stringify(vault)),
+  write: (vaultId, vault) => AsyncStorage.setItem(key(vaultId), JSON.stringify(vault)),
+  remove: (vaultId) => AsyncStorage.removeItem(key(vaultId)),
 };

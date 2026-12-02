@@ -8,17 +8,17 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 it('introduces Rahasya to someone opening it for the first time', async () => {
   await render(<WelcomeScreen />);
   expect(screen.getByRole('header', { name: 'Rahasya' })).toBeOnTheScreen();
-  expect(screen.getByText('Your secrets, safely yours.')).toBeOnTheScreen();
+  expect(screen.getByText(/Kept only on this phone/)).toBeOnTheScreen();
 });
 
-it('leads new people to create an account', async () => {
+it('sets up a new vault', async () => {
   await render(<WelcomeScreen />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
-  expect(router.push).toHaveBeenCalledWith('/signup');
+  await fireEvent.press(screen.getByRole('button', { name: 'Set up new vault' }));
+  expect(router.push).toHaveBeenCalledWith('/setup');
 });
 
-it('lets people who already have an account sign in', async () => {
+it('restores a vault from a backup on a new phone', async () => {
   await render(<WelcomeScreen />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
-  expect(router.push).toHaveBeenCalledWith('/signin');
+  await fireEvent.press(screen.getByRole('button', { name: 'Restore from backup' }));
+  expect(router.push).toHaveBeenCalledWith('/restore');
 });

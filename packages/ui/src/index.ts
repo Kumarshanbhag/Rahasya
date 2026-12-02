@@ -3,7 +3,7 @@ export { Icon, KEYHOLE_PATH, type IconName } from './icons';
 export { Button } from './components/button';
 export { TextField } from './components/text-field';
 export { StrengthMeter, type StrengthScore } from './components/strength-meter';
-export { Aurora, Pane, Screen } from './components/screen';
+export { Aurora, Screen } from './components/screen';
 export { GlassOrb, KeyholeMark } from './components/glass-orb';
 export { SecretField } from './components/secret-field';
 export { avatarColour, EntryRow } from './components/entry-row';

@@ -1,12 +1,14 @@
 /**
- * All of Rahasya's encryption, on the device. The master password, the keys and any plaintext never leave this
- * module unencrypted; the server only ever receives the auth key, wrapped keys and sealed blobs.
+ * All of Rahasya's encryption, on the phone. The master password, the keys and any plaintext never leave this
+ * module unencrypted; storage and backup files only ever hold wrapped keys and sealed blobs.
  *
- * master password --Argon2id--> master key --HKDF--> auth key (proves the password to the server)
- *                                                └--> wrap key (encrypts the vault key)
- * vault key (random, made once at sign-up) encrypts every entry, group name and label.
+ * master password --Argon2id--> master key --HKDF--> wrap key (encrypts the vault key)
+ *                                                └--> auth key (unused since there is no server; kept so the
+ *                                                     derivation, and every existing vault, stays the same)
+ * recovery key (optional, random, shown once) --------> a second wrapping of the vault key, inside backups
+ * vault key (random, made once at setup) encrypts every entry, group name and label.
  */
-import { BLOB_OVERHEAD, CRYPTO, RECOVERY_FINGERPRINT_BYTES } from '@rahasya/config';
+import { BLOB_OVERHEAD, CRYPTO } from '@rahasya/config';
 import * as sodium from 'react-native-libsodium';
 
 // The web build needs the larger libsodium build for Argon2id; on Android this is a no-op.
@@ -73,7 +75,7 @@ export function open(key: Uint8Array, blob: Uint8Array) {
 export const sealJson = (key: Uint8Array, value: unknown) => seal(key, new TextEncoder().encode(JSON.stringify(value)));
 export const openJson = <T>(key: Uint8Array, blob: Uint8Array) => JSON.parse(new TextDecoder().decode(open(key, blob))) as T;
 
-/** Sign-up: a new random vault key, wrapped under the master password, plus what the server needs to verify it. */
+/** Setting up a vault: a new random vault key, wrapped under the master password. */
 export function createAccountKeys(password: string, kdfParams: KdfParams = { ...CRYPTO.argon2 }) {
   const vaultKey = sodium.randombytes_buf(CRYPTO.keyBytes);
   return { ...rewrapVaultKey(password, vaultKey, kdfParams), vaultKey };
@@ -91,7 +93,7 @@ export function rewrapVaultKey(password: string, vaultKey: Uint8Array, kdfParams
   return { authKey, kdfSalt, kdfParams, wrappedVaultKey };
 }
 
-/** Unlock and sign-in: re-derives the keys from the master password and opens the wrapped vault key. */
+/** Unlock and restore: re-derives the keys from the master password and opens the wrapped vault key. */
 export function unlockVault(password: string, account: { kdfSalt: Uint8Array; kdfParams: KdfParams; wrappedVaultKey: Uint8Array }) {
   const { authKey, wrapKey } = deriveKeys(password, account.kdfSalt, account.kdfParams);
   try {
@@ -104,35 +106,95 @@ export function unlockVault(password: string, account: { kdfSalt: Uint8Array; kd
   }
 }
 
-/** Emergency recovery opt-in: a copy of the vault key only the organisation's offline key can open. */
-export const sealForRecovery = (vaultKey: Uint8Array, organisationPublicKey: Uint8Array) => sodium.crypto_box_seal(vaultKey, organisationPublicKey);
-
 /**
- * A short code for the organisation's public recovery key, such as "3F9A-0C2E-77B1-D405-9E6A". The organisation
- * hands it out by its own means; a user compares it before opting in, so a server that swaps in another key is
- * caught.
+ * Whether Argon2id settings from a backup file are safe to use: never weaker than the app's minimums (a forged file
+ * could otherwise make a password cheap to guess), never so heavy that deriving the key would hang the phone.
  */
-export function recoveryKeyFingerprint(organisationPublicKey: Uint8Array) {
-  const hex = sodium.to_hex(sodium.crypto_generichash(RECOVERY_FINGERPRINT_BYTES, organisationPublicKey, null)).toUpperCase();
-  return hex.match(/.{4}/g)!.join('-');
+export function kdfParamsAllowed(p: KdfParams) {
+  const whole = (n: unknown) => typeof n === 'number' && Number.isInteger(n);
+  return (
+    whole(p?.memoryKiB) &&
+    whole(p.iterations) &&
+    p.parallelism === 1 &&
+    p.memoryKiB >= CRYPTO.argon2Min.memoryKiB &&
+    p.memoryKiB <= CRYPTO.argon2Max.memoryKiB &&
+    p.iterations >= CRYPTO.argon2Min.iterations &&
+    p.iterations <= CRYPTO.argon2Max.iterations
+  );
 }
 
-/** The organisation's emergency recovery key pair. Made on an offline computer; only the public half goes to the server. */
-export const createRecoveryKeys = () => sodium.crypto_box_keypair();
+// Crockford's base32: no I, L, O or U, so a key written on paper can't be misread.
+const BASE32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const MISREAD: Record<string, string> = { O: '0', I: '1', L: '1' };
+
+function toBase32(data: Uint8Array) {
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const byte of data) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += BASE32[(value << (5 - bits)) & 31];
+  return out;
+}
 
 /**
- * Recovery, on the admin's computer: opens a sealed vault key with the organisation's offline private key. The
- * public half is worked out from it, so the admin only has to load the one key.
+ * The optional recovery key: random bytes the person keeps on paper. It never stays on the phone; only a copy of
+ * the vault key locked with it does, so a backup can be opened with it if the master password is forgotten. Shown
+ * as groups such as "7K3Q-M9XA-…".
  */
-export function openRecoveryKey(sealed: Uint8Array, organisationPrivateKey: Uint8Array) {
+export function createRecoveryKey(vaultKey: Uint8Array) {
+  const key = sodium.randombytes_buf(CRYPTO.recoveryKeyBytes);
+  const text = toBase32(key)
+    .match(new RegExp(`.{1,${CRYPTO.recoveryGroupLength}}`, 'g'))!
+    .join('-');
+  const wrappedVaultKey = seal(key, vaultKey);
+  wipe(key);
+  return { text, wrappedVaultKey };
+}
+
+/** Reads a recovery key as typed: case, spaces and dashes don't matter, and O, I and L count as 0, 1 and 1. */
+function parseRecoveryKey(text: string) {
+  const clean = text
+    .toUpperCase()
+    .replace(/[\s-]/g, '')
+    .replace(/[OIL]/g, (c) => MISREAD[c]!);
+  const length = Math.ceil((CRYPTO.recoveryKeyBytes * 8) / 5);
+  if (clean.length !== length || [...clean].some((c) => !BASE32.includes(c))) return null;
+  const out = new Uint8Array(CRYPTO.recoveryKeyBytes);
+  let bits = 0;
+  let value = 0;
+  let at = 0;
+  for (const c of clean) {
+    value = (value << 5) | BASE32.indexOf(c);
+    bits += 5;
+    if (bits >= 8 && at < out.length) {
+      out[at++] = (value >>> (bits - 8)) & 255;
+      bits -= 8;
+    }
+  }
+  return out;
+}
+
+/** Opens the vault key with a recovery key. Throws a plain message for a mistyped or different key. */
+export function openWithRecoveryKey(text: string, wrappedVaultKey: Uint8Array) {
+  const key = parseRecoveryKey(text);
+  if (!key) throw new Error("That doesn't look like a recovery key. Check every group.");
   try {
-    return sodium.crypto_box_seal_open(sealed, sodium.crypto_scalarmult_base(organisationPrivateKey), organisationPrivateKey);
+    return open(key, wrappedVaultKey);
   } catch {
-    throw new Error('This isn’t the key this vault was sealed to');
+    throw new Error("This recovery key doesn't open this backup");
+  } finally {
+    wipe(key);
   }
 }
 
-/** A random v4 UUID, for ids the device chooses (new entries, groups, labels) so they can be created offline. */
+/** A random v4 UUID, for the ids of entries, groups and labels; unique across phones, so backups merge cleanly. */
 export function randomId() {
   const b = sodium.randombytes_buf(16);
   b[6] = (b[6]! & 0x0f) | 0x40;

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { adminCss, contrastRatio, themeCss, themeFor, themes, themeVariables } from './index';
+import { contrastRatio, themeCss, themeFor, themes, themeVariables } from './index';
 
 const all = Object.values(themes);
 
@@ -20,7 +20,6 @@ describe('themes', () => {
       ['glass-wallet', 'Glass wallet', 'D9'],
       ['daylight', 'Daylight', 'D10'],
       ['holographic', 'Holographic', 'D14'],
-      ['console', 'Admin console', 'Admin'],
     ]);
   });
 
@@ -55,7 +54,7 @@ describe('generated CSS', () => {
 
   it('gives each theme a variant, plus light and dark for the first frame before the saved choice loads', () => {
     const css = themeCss();
-    for (const variant of ['light', 'dark', 'glass-wallet', 'daylight', 'holographic', 'console']) expect(css).toContain(`@variant ${variant} {`);
+    for (const variant of ['light', 'dark', 'glass-wallet', 'daylight', 'holographic']) expect(css).toContain(`@variant ${variant} {`);
     expect(css).toContain('--color-background: #F5F3FA;');
     expect(css).toContain('--radius-card: 22px;');
   });
@@ -63,12 +62,4 @@ describe('generated CSS', () => {
   it('is up to date: run `pnpm --filter @rahasya/tokens build` after changing a token', () => {
     expect(readFileSync(join(__dirname, '..', 'theme.css'), 'utf8')).toBe(themeCss());
   });
-});
-
-it('gives the admin console its own fixed theme as one Tailwind @theme block', () => {
-  const css = adminCss();
-  expect(css).toContain('@theme {');
-  expect(css).toContain(`--color-accent: ${themes.console.color.accent};`);
-  expect(css).toContain('--radius-card: 22px;');
-  expect(css).not.toContain('@variant');
 });

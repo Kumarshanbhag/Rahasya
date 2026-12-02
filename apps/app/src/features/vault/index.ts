@@ -15,6 +15,9 @@ session.subscribe((s) => {
   }
 });
 
+/** Reads the vault from storage again, after a restore or merge wrote to it. */
+export const reloadVault = () => vault.getState().sync();
+
 export function useVault<T>(select: (state: ReturnType<typeof vault.getState>) => T) {
   return useStore(vault, select);
 }

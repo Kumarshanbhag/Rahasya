@@ -1,6 +1,6 @@
 /**
- * Every fixed number from docs/SPEC.md ("Product rules and fixed numbers" and "Encryption") lives here,
- * so the screens and the API read the same values.
+ * Every fixed number from the product requirements (version 2) and docs/SPEC.md ("Product rules and fixed numbers"
+ * and "Encryption") lives here, so the screens, the vault and the tests read the same values.
  */
 
 const SECOND = 1000;
@@ -13,14 +13,20 @@ export const REVEAL_MS = 20 * SECOND;
 export const CLIPBOARD_CLEAR_MS = 30 * SECOND;
 /** Auto-lock when idle, a user setting in minutes. */
 export const AUTO_LOCK_MIN = { default: 5, min: 1, max: 60 } as const;
+/** Leaving the app locks it at once, or after this grace period if the user chose it. */
+export const BACKGROUND_LOCK_MS = { immediately: 0, grace: 30 * SECOND } as const;
 /** How often an open vault checks whether it has been idle long enough to lock. */
 export const AUTO_LOCK_CHECK_MS = 5 * SECOND;
-/** Wrong master password lockout (unlock on the device, sign-in on the API). */
-export const LOCKOUT = { maxTries: 5, waitMs: 30 * SECOND } as const;
+/** Wrong master passwords: after maxTries a wait of waitMs, doubling with each further failure up to maxWaitMs. */
+export const LOCKOUT = { maxTries: 5, waitMs: 30 * SECOND, maxWaitMs: 60 * MINUTE } as const;
+/**
+ * Fingerprint unlock: the master password is asked for instead after this many failed fingerprint attempts, once
+ * this long has passed since it was last typed, and after the phone restarts. The phone's start time is worked out
+ * from its clock, so it may wobble by bootToleranceMs without counting as a restart.
+ */
+export const FINGERPRINT = { maxFailures: 5, passwordEveryMs: 7 * DAY, bootToleranceMs: 60 * SECOND } as const;
 /** Unlock budget after Argon2id on a mid-range phone. */
 export const UNLOCK_BUDGET_MS = 1.5 * SECOND;
-/** Changes reach the other devices within this long when online. */
-export const SYNC_DELAY_MS = 5 * SECOND;
 /** Previous versions kept per entry. */
 export const PASSWORD_HISTORY_MAX = 10;
 /** Removed fields and edit history are kept this long. */
@@ -30,14 +36,6 @@ export const UNDO_DELETE_MS = 5 * SECOND;
 export const TRASH_RETENTION_MS = 30 * DAY;
 /** Groups nest at most this deep. */
 export const GROUP_MAX_DEPTH = 3;
-/** Emergency recovery waiting period, an organisation setting in hours. */
-export const RECOVERY_WAIT_H = { default: 48, min: 0, max: 7 * 24 } as const;
-/** Admin console session length. */
-export const ADMIN_SESSION_MS = 15 * MINUTE;
-/** A privileged action (confirming a recovery, handing over the super admin role) needs a Google sign-in this recent. */
-export const ADMIN_CONFIRM_WINDOW_MS = 2 * MINUTE;
-/** How long an admin invite link works. */
-export const ADMIN_INVITE_TTL_MS = 7 * DAY;
 /** Security health score range. */
 export const HEALTH_SCORE = { min: 0, max: 100 } as const;
 /** Security health: a password is old once unchanged this long, and weak below this strength (0 to 4, 3 = Strong). */
@@ -90,16 +88,10 @@ export const MOTION = {
 export const CONTRAST_MIN = 4.5;
 export const TOUCH_TARGET_PX = 44;
 
-/** Master password (sign-up and changing it): only a minimum length; the strength score is shown as advice, never enforced. */
-export const MASTER_PASSWORD = { minLength: 5 } as const;
-/** Admin console passwords: admins hold organisation-wide powers, so they keep a longer minimum. */
-export const ADMIN_PASSWORD = { minLength: 12 } as const;
+/** Master password (setting up and changing it): a minimum length and a minimum strength score (0 to 4). */
+export const MASTER_PASSWORD = { minLength: 12, minScore: 3 } as const;
 /** Password generator length range. */
 export const GENERATOR = { minLength: 8, maxLength: 64, defaultLength: 18 } as const;
-/** Two-step sign-in and stored one-time codes. */
-export const TOTP = { digits: 6, periodSec: 30 } as const;
-/** Sessions: a short-lived access token plus a rotating refresh token. */
-export const SESSION = { accessTtlSec: 15 * 60, refreshTtlMs: 30 * DAY } as const;
 
 /** Encryption: key derivation and the format every ciphertext blob uses. */
 export const CRYPTO = {
@@ -115,38 +107,25 @@ export const CRYPTO = {
   argon2Min: { memoryKiB: 32 * 1024, iterations: 1 },
   argon2Max: { memoryKiB: 1024 * 1024, iterations: 20 },
   hkdfInfo: { auth: 'rahasya-auth', wrap: 'rahasya-wrap' },
+  /** The optional recovery key: random bytes, shown once in groups of characters. */
+  recoveryKeyBytes: 32,
+  recoveryGroupLength: 4,
 } as const;
 /** Version byte, algorithm byte, nonce and tag around every ciphertext. */
 export const BLOB_OVERHEAD = 2 + CRYPTO.nonceBytes + CRYPTO.tagBytes;
 /** XChaCha20-Poly1305(wrapKey, vaultKey). */
 export const WRAPPED_KEY_BYTES = BLOB_OVERHEAD + CRYPTO.keyBytes;
-/** X25519 sealed box of the vaultKey: ephemeral public key (32) · MAC (16) · key (32). */
-export const SEALED_KEY_BYTES = 32 + 16 + CRYPTO.keyBytes;
-/** Bytes of the hash shown as the organisation recovery key's check code (twice as many letters and digits). */
-export const RECOVERY_FINGERPRINT_BYTES = 10;
-
-/** Admin console permissions; custom roles pick from these. */
-export const ADMIN_PERMISSIONS = [
-  'users.view',
-  'users.manage', // invite, lock, suspend, reset two-step
-  'recovery', // start and confirm recovery
-  'decrypt', // urgent decrypt, only for organisations that run server key escrow
-  'audit.view',
-  'admins.manage', // admins and roles
-] as const;
-export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
-
-/** Built-in roles. The super admin is a protected flag on one admin, not a role, and holds every permission. */
-export const BUILT_IN_ROLES: Record<'Owner' | 'Admin' | 'Auditor', readonly AdminPermission[]> = {
-  Owner: ADMIN_PERMISSIONS,
-  Admin: ['users.view', 'users.manage', 'recovery', 'audit.view'],
-  Auditor: ['users.view', 'audit.view'],
-};
-
-/** API safety limits that keep any one request bounded. */
-export const LIMITS = {
+/**
+ * Backup files: what a phone will accept before it decrypts anything, so a damaged or hostile file is refused early.
+ * Reminders appear once the last backup is this old, and can be snoozed.
+ */
+export const BACKUP = {
+  formatVersion: 1,
+  maxFileBytes: 64 * 1024 * 1024,
+  maxEntries: 20_000,
   itemBlobMaxBytes: 128 * 1024,
   nameBlobMaxBytes: 1024,
-  labelsPerItem: 50,
-  batchMax: 500,
+  remindAfterMs: 30 * DAY,
+  // TODO(spec): how long "snooze" puts off the backup reminder is not specified; a week for now.
+  snoozeMs: 7 * DAY,
 } as const;

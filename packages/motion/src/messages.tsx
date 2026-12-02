@@ -62,12 +62,10 @@ type HostProps = {
   accent: [string, string, ...string[]];
   topInset?: number;
   bottomInset?: number;
-  /** A wide browser window: the pill rises in the bottom-right corner, clear of the header buttons it would cover. */
-  corner?: boolean;
 };
 
 /** Mounted once at the app root: draws the copy pill and the toast over every screen. */
-export function MessageHost({ accent, topInset = 0, bottomInset = 0, corner = false }: HostProps) {
+export function MessageHost({ accent, topInset = 0, bottomInset = 0 }: HostProps) {
   const { pill, toast } = useSyncExternalStore(
     subscribe,
     () => state,
@@ -76,11 +74,8 @@ export function MessageHost({ accent, topInset = 0, bottomInset = 0, corner = fa
   return (
     <View className="absolute inset-0" style={touch.passThrough}>
       {pill && (
-        <View
-          className={corner ? 'absolute right-6' : 'absolute inset-x-0 items-center'}
-          style={[touch.none, corner ? { bottom: bottomInset + 24 } : { top: topInset + 12 }]}
-        >
-          <Slide key={pill.id} from={corner ? 'bottom' : 'top'}>
+        <View className="absolute inset-x-0 items-center" style={[touch.none, { top: topInset + 12 }]}>
+          <Slide key={pill.id} from="top">
             <View
               accessibilityLiveRegion="polite"
               className="min-w-56 gap-2 rounded-full border border-surface-edge bg-background px-5 py-3"

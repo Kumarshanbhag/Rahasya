@@ -1,7 +1,7 @@
 import { MOTION, REVEAL_MS } from '@rahasya/config';
 import { CipherText, CountdownUnderline, useReduced } from '@rahasya/motion';
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { AppState, Pressable, Text, View } from 'react-native';
 import { Icon, type IconName } from '../icons';
 import { stops, useTheme } from '../theme';
 import { CopyButton } from './copy-button';
@@ -40,7 +40,12 @@ export function SecretField({ label, value, onCopy, badge }: { label: string; va
   useEffect(() => {
     if (!revealed) return;
     const hide = setTimeout(() => setShown('hiding'), REVEAL_MS);
-    return () => clearTimeout(hide);
+    // Leaving the app hides it at once, without the animation, so it isn't on screen when the app comes back.
+    const away = AppState.addEventListener('change', (state) => state !== 'active' && setShown('masked'));
+    return () => {
+      clearTimeout(hide);
+      away.remove();
+    };
   }, [revealed]);
 
   function copy() {

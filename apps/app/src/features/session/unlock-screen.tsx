@@ -4,20 +4,31 @@ import { Button, GlassOrb, Screen, TextField, useTheme } from '@rahasya/ui';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
-import { useSession } from '@/features/session';
+import { session, useSession } from '@/features/session';
+import type { FingerprintState } from './session';
 import { triesLeftMessage, waitMessage } from './messages';
 import { UnlockFailed } from './unlock-failed';
 
+/** Why the master password is asked for instead of a fingerprint. */
+const PASSWORD_REASON: Partial<Record<FingerprintState | 'changed', string>> = {
+  restarted: 'Your phone restarted, so enter your master password this time.',
+  expired: 'It’s been a week since you typed your master password. Enter it to keep fingerprint unlock on.',
+  'too-many': 'Too many fingerprint attempts. Enter your master password.',
+  changed: 'The fingerprints on this phone changed. Enter your master password, then turn fingerprint unlock on again in Settings.',
+};
+
 /**
- * Opening a vault that is already on this device. Works offline: the master password opens the saved, wrapped
- * vault key locally. After too many wrong tries the button waits out a countdown.
+ * Opening the vault on this phone, with a fingerprint or the master password; nothing goes online. The fingerprint
+ * prompt opens by itself when it is allowed. After too many wrong passwords the button waits out a countdown that
+ * doubles each time.
  */
 export function UnlockScreen() {
-  const email = useSession((s) => s.email);
   const unlock = useSession((s) => s.unlock);
-  const signOut = useSession((s) => s.signOut);
+  const unlockWithFingerprint = useSession((s) => s.unlockWithFingerprint);
+  const fingerprint = useSession((s) => s.fingerprint);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string>();
+  const [note, setNote] = useState(PASSWORD_REASON[fingerprint]);
   const [waitUntil, setWaitUntil] = useState(0);
   const [now, setNow] = useState(Date.now);
   const [working, setWorking] = useState(false);
@@ -29,6 +40,30 @@ export function UnlockScreen() {
   const orbRef = useRef<View>(null);
   const orbCentre = useRef<{ x: number; y: number }>(null);
   const waitMs = Math.max(0, waitUntil - now);
+
+  const opened = () => {
+    tickSuccess();
+    if (orbCentre.current) leave('unlockedFrom', orbCentre.current);
+    router.replace('/');
+  };
+
+  async function tryFingerprint() {
+    setError(undefined);
+    orbRef.current?.measureInWindow((x, y, w, h) => (orbCentre.current = { x: x + w / 2, y: y + h / 2 }));
+    const result = await unlockWithFingerprint();
+    if (result === 'unlocked') return opened();
+    if (result === 'failed') setError('Fingerprint not recognised. Try again, or enter your master password.');
+    if (result === 'changed' || result === 'password') setNote(PASSWORD_REASON[result === 'changed' ? 'changed' : session.getState().fingerprint]);
+  }
+
+  // The prompt opens by itself once, when the screen appears and a fingerprint is allowed.
+  const prompted = useRef(false);
+  useEffect(() => {
+    if (prompted.current || fingerprint !== 'ready') return;
+    prompted.current = true;
+    tryFingerprint();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on arrival
+  }, [fingerprint]);
 
   useEffect(() => {
     if (waitUntil <= Date.now()) return;
@@ -49,9 +84,7 @@ export function UnlockScreen() {
     orbRef.current?.measureInWindow((x, y, w, h) => (orbCentre.current = { x: x + w / 2, y: y + h / 2 }));
     try {
       await unlock(password);
-      tickSuccess();
-      if (orbCentre.current) leave('unlockedFrom', orbCentre.current);
-      router.replace('/');
+      opened();
     } catch (e) {
       setPassword('');
       if (!(e instanceof UnlockFailed)) {
@@ -79,11 +112,6 @@ export function UnlockScreen() {
     }
   }
 
-  async function useAnotherAccount() {
-    await signOut();
-    router.replace('/welcome');
-  }
-
   return (
     <Screen>
       <View className="flex-1 items-center justify-center gap-2">
@@ -100,7 +128,8 @@ export function UnlockScreen() {
         ) : (
           <Text className="mt-4 font-body text-body text-muted">Welcome back</Text>
         )}
-        <Text className="font-heading text-title text-foreground">{email}</Text>
+        <Text className="font-heading text-title text-foreground">Your vault</Text>
+        {note && <Text className="mt-2 text-center font-body text-label text-muted">{note}</Text>}
       </View>
       <View className="gap-4">
         <TextField label="Master password" value={password} onChangeText={setPassword} secret autoComplete="current-password" onSubmitEditing={submit} />
@@ -110,7 +139,7 @@ export function UnlockScreen() {
           </Text>
         )}
         <Button title="Unlock" onPress={submit} loading={working} disabled={waitMs > 0 || !password} />
-        <Button title="Sign out of this device" variant="link" onPress={useAnotherAccount} />
+        {fingerprint === 'ready' && <Button title="Use fingerprint" variant="secondary" onPress={tryFingerprint} />}
       </View>
     </Screen>
   );

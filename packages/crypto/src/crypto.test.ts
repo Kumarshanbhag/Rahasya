@@ -1,5 +1,5 @@
 import { argon2id } from '@noble/hashes/argon2';
-import { BLOB_OVERHEAD, CRYPTO, SEALED_KEY_BYTES, WRAPPED_KEY_BYTES } from '@rahasya/config';
+import { BLOB_OVERHEAD, CRYPTO, WRAPPED_KEY_BYTES } from '@rahasya/config';
 import sodium from 'react-native-libsodium';
 import {
   createAccountKeys,
@@ -13,10 +13,9 @@ import {
   rewrapVaultKey,
   ready,
   seal,
-  createRecoveryKeys,
-  openRecoveryKey,
-  recoveryKeyFingerprint,
-  sealForRecovery,
+  createRecoveryKey,
+  kdfParamsAllowed,
+  openWithRecoveryKey,
   sealJson,
   toBase64,
   unlockVault,
@@ -42,7 +41,7 @@ describe('key derivation', () => {
     expect(hex(ours)).toBe(hex(reference));
   });
 
-  it('splits the master key into an auth key for the server and a wrap key that never leaves the device', () => {
+  it('splits the master key into two separate keys, the wrap key used for the vault key', () => {
     const salt = bytes('000102030405060708090a0b0c0d0e0f');
     const keys = deriveKeys('correct horse battery staple', salt, FAST);
     const master = argon2id('correct horse battery staple', salt, { t: 1, m: FAST.memoryKiB, p: 1, dkLen: 32 });
@@ -60,7 +59,7 @@ describe('key derivation', () => {
 describe('sealed blobs', () => {
   const key = () => sodium.randombytes_buf(32);
 
-  it('round-trips, in the format the server checks: version, algorithm, 24-byte nonce, ciphertext, 16-byte tag', () => {
+  it('round-trips, in the stored format: version, algorithm, 24-byte nonce, ciphertext, 16-byte tag', () => {
     const k = key();
     const blob = seal(k, new TextEncoder().encode('hunter2'));
     expect([blob[0], blob[1]]).toEqual([CRYPTO.version, CRYPTO.algXChaCha20Poly1305]);
@@ -95,7 +94,7 @@ describe('sealed blobs', () => {
 });
 
 describe('accounts', () => {
-  it('creates everything sign-up sends, with the sizes the server expects', () => {
+  it('creates a vault key wrapped under the master password, in the stored size', () => {
     const account = createAccountKeys('correct horse battery staple', FAST);
     expect(account.authKey).toHaveLength(CRYPTO.keyBytes);
     expect(account.kdfSalt).toHaveLength(CRYPTO.saltBytes);
@@ -129,32 +128,32 @@ describe('accounts', () => {
     expect(() => unlockVault('correct horse battery staple', changed)).toThrow(WrongPasswordError);
   });
 
-  it('seals the vault key for emergency recovery so only the organisation key can open it', () => {
-    const org = sodium.crypto_box_keypair();
+  it('makes a recovery key that opens the vault key, written in groups that survive being copied by hand', () => {
     const vaultKey = sodium.randombytes_buf(32);
-    const sealed = sealForRecovery(vaultKey, org.publicKey);
-    expect(sealed).toHaveLength(SEALED_KEY_BYTES);
-    expect(hex(sodium.crypto_box_seal_open(sealed, org.publicKey, org.privateKey))).toBe(hex(vaultKey));
+    const { text, wrappedVaultKey } = createRecoveryKey(vaultKey);
+    expect(text).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){12}[0-9A-HJKMNP-TV-Z]{4}$/);
+    expect(hex(openWithRecoveryKey(text, wrappedVaultKey))).toBe(hex(vaultKey));
+    const typed = text.toLowerCase().replace(/-/g, ' ').replace(/0/g, 'o').replace(/1/g, 'l');
+    expect(hex(openWithRecoveryKey(typed, wrappedVaultKey))).toBe(hex(vaultKey));
   });
 
-  it('gives the organisation key a short check code that is the same every time and differs for another key', () => {
-    const org = createRecoveryKeys();
-    const code = recoveryKeyFingerprint(org.publicKey);
-    expect(code).toMatch(/^([0-9A-F]{4}-){4}[0-9A-F]{4}$/);
-    expect(recoveryKeyFingerprint(org.publicKey)).toBe(code);
-    expect(recoveryKeyFingerprint(createRecoveryKeys().publicKey)).not.toBe(code);
+  it('refuses a mistyped recovery key and one made for another vault', () => {
+    const { text, wrappedVaultKey } = createRecoveryKey(sodium.randombytes_buf(32));
+    expect(() => openWithRecoveryKey(text.slice(0, -1), wrappedVaultKey)).toThrow("That doesn't look like a recovery key");
+    const other = createRecoveryKey(sodium.randombytes_buf(32));
+    expect(() => openWithRecoveryKey(other.text, wrappedVaultKey)).toThrow("This recovery key doesn't open this backup");
   });
 
-  it('makes the organisation key pair and opens a sealed vault key with it, refusing any other key', () => {
-    const org = createRecoveryKeys();
-    const vaultKey = sodium.randombytes_buf(32);
-    const sealed = sealForRecovery(vaultKey, org.publicKey);
-    expect(hex(openRecoveryKey(sealed, org.privateKey))).toBe(hex(vaultKey));
-    const other = createRecoveryKeys();
-    expect(() => openRecoveryKey(sealed, other.privateKey)).toThrow('This isn’t the key this vault was sealed to');
+  it('accepts only Argon2id settings between the minimums and maximums', () => {
+    expect(kdfParamsAllowed({ ...CRYPTO.argon2 })).toBe(true);
+    expect(kdfParamsAllowed({ ...CRYPTO.argon2, memoryKiB: CRYPTO.argon2Min.memoryKiB - 1 })).toBe(false);
+    expect(kdfParamsAllowed({ ...CRYPTO.argon2, iterations: 0 })).toBe(false);
+    expect(kdfParamsAllowed({ ...CRYPTO.argon2, memoryKiB: CRYPTO.argon2Max.memoryKiB + 1 })).toBe(false);
+    expect(kdfParamsAllowed({ ...CRYPTO.argon2, parallelism: 4 })).toBe(false);
+    expect(kdfParamsAllowed({ memoryKiB: '65536', iterations: 3, parallelism: 1 } as never)).toBe(false);
   });
 
-  it('speaks the API wire format: standard base64 with padding', () => {
+  it('writes bytes as standard base64 with padding', () => {
     const b = new Uint8Array([251, 255, 0, 1]);
     expect(toBase64(b)).toBe('+/8AAQ==');
     expect(hex(fromBase64('+/8AAQ=='))).toBe(hex(b));
@@ -162,7 +161,7 @@ describe('accounts', () => {
 });
 
 describe('ids', () => {
-  it('makes random v4 UUIDs, the shape the server accepts for new entries', () => {
+  it('makes random v4 UUIDs for new entries, groups and labels', () => {
     const ids = Array.from({ length: 50 }, () => randomId());
     for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(new Set(ids).size).toBe(50);

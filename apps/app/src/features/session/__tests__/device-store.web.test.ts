@@ -8,17 +8,22 @@ import { deviceStore } from '../device-store.web';
 const clone = globalThis.structuredClone;
 globalThis.structuredClone = ((value: unknown, options?: StructuredSerializeOptions) =>
   value instanceof CryptoKey ? value : clone(value, options)) as typeof structuredClone;
-import type { SavedAccount } from '../device-store.types';
+import type { SavedVault } from '../device-store.types';
 
-const account: SavedAccount = {
-  email: 'priya@example.com',
-  userId: 'u1',
-  deviceId: 'd1',
+const account: SavedVault = {
+  vaultId: 'v1',
   kdfSalt: 'AAECAwQFBgcICQoLDA0ODw==',
   kdfParams: { memoryKiB: 65536, iterations: 3, parallelism: 1 },
   wrappedVaultKey: 'AQE=',
-  accessToken: 'jwt',
-  refreshToken: 'r'.repeat(43),
+  passwordChangedAt: '2026-12-01T00:00:00.000Z',
+  keyCheck: 'AQE=',
+  createdAt: '2026-12-01T00:00:00.000Z',
+  fingerprint: false,
+  passwordTypedAt: 0,
+  bootTime: null,
+  failedUnlocks: 0,
+  waitUntil: 0,
+  failedFingerprints: 0,
 };
 
 async function rawRecords() {
@@ -36,7 +41,7 @@ it('has nothing saved on a fresh browser', async () => {
   expect(await deviceStore.read()).toBeNull();
 });
 
-it('keeps the account between visits', async () => {
+it('keeps the vault record between visits', async () => {
   await deviceStore.save(account);
   expect(await deviceStore.read()).toEqual(account);
 });
@@ -44,12 +49,12 @@ it('keeps the account between visits', async () => {
 it('stores it encrypted under a key the page can use but never export', async () => {
   await deviceStore.save(account);
   const records = await rawRecords();
-  expect(JSON.stringify(records)).not.toContain('priya@example.com');
+  expect(JSON.stringify(records)).not.toContain(account.kdfSalt);
   const key = records.find((r): r is CryptoKey => r instanceof CryptoKey);
   expect(key?.extractable).toBe(false);
 });
 
-it('forgets everything on sign-out', async () => {
+it('forgets the record when asked', async () => {
   await deviceStore.save(account);
   await deviceStore.forget();
   expect(await deviceStore.read()).toBeNull();

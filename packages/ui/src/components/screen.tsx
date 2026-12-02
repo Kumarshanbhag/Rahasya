@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext } from 'react';
+import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
@@ -38,7 +38,7 @@ export function Aurora() {
 /**
  * How a page sits on the screen. Every layout has phone side margins of 20 px (24 px on larger screens) and a
  * centred column, so nothing stretches across a tablet or desktop.
- * - centred: sign-in style pages (welcome, create account, unlock). A 420 px column; on screens 768 px and wider
+ * - centred: pages that stand alone (welcome, setup, unlock). A 420 px column; on screens 768 px and wider
  *   it sits as one group in the middle of the page, instead of a header at the top and buttons at the bottom.
  * - top: content read from the top down (an entry, a form for one). A 420 px column starting at the top.
  * - list: the vault list. A 640 px column at the top that scrolls its own list; every other layout scrolls the
@@ -57,24 +57,9 @@ type Props = {
   layout?: Layout;
 };
 
-const InPane = createContext(false);
-
-/** Marks a screen as one pane of the desktop layout: the window around it already draws the background. */
-export function Pane({ children }: { children: ReactNode }) {
-  return <InPane.Provider value>{children}</InPane.Provider>;
-}
-
-/** A full page: themed background, aurora lights and safe-area padding. Inside a desktop pane, just its column. */
+/** A full page: themed background, aurora lights and safe-area padding. */
 export function Screen({ children, layout = 'centred' }: Props) {
   const insets = useSafeAreaInsets();
-  const inPane = useContext(InPane);
-  if (inPane) {
-    return (
-      <ScrollView className="flex-1" contentContainerClassName="grow px-8 py-6" keyboardShouldPersistTaps="handled">
-        <View className={`w-full flex-1 self-center ${COLUMN[layout]}`}>{children}</View>
-      </ScrollView>
-    );
-  }
   const body = (
     <View className={`w-full flex-1 self-center px-5 md:px-6 ${COLUMN[layout]}`} style={{ paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }}>
       {children}

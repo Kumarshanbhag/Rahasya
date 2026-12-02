@@ -4,6 +4,7 @@ import { MessageHost, Splash, ThemeSpreadHost } from '@rahasya/motion';
 import { KeyholeMark, stops, ThemeProvider, useTheme } from '@rahasya/ui';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
+import { usePreventScreenCapture } from 'expo-screen-capture';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -12,7 +13,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { session, useSession } from '@/features/session';
 import { markActive, useAutoLock } from '@/features/session/auto-lock';
-import { useDesktop } from '@/lib/use-desktop';
 import { fonts } from '@/theme/fonts';
 import { useApplyTheme } from '@/theme/use-theme';
 
@@ -25,11 +25,10 @@ const LAUNCHED_KEY = 'rahasya-launched';
 function Overlays({ firstLaunch }: { firstLaunch: boolean }) {
   const { color } = useTheme();
   const insets = useSafeAreaInsets();
-  const desktop = !!useDesktop();
   const [splash, setSplash] = useState(true);
   return (
     <>
-      <MessageHost accent={stops(color.accentGradient)} topInset={insets.top} bottomInset={insets.bottom} corner={desktop} />
+      <MessageHost accent={stops(color.accentGradient)} topInset={insets.top} bottomInset={insets.bottom} />
       <ThemeSpreadHost />
       {splash && (
         <Splash first={firstLaunch} background={color.background} colors={color.accentGradient} keyhole={<KeyholeMark />} onDone={() => setSplash(false)} />
@@ -39,11 +38,13 @@ function Overlays({ firstLaunch }: { firstLaunch: boolean }) {
 }
 
 /**
- * Wraps every screen: holds the system splash until fonts load and the device's saved account (if any) has been
- * read, then applies the user's theme everywhere and plays the opening animation over the first screen.
+ * Wraps every screen: holds the system splash until fonts load and the phone's vault record (if any) has been read,
+ * then applies the user's theme everywhere and plays the opening animation over the first screen.
  */
 export default function RootLayout() {
   const theme = useApplyTheme();
+  // No screenshots, screen recording or recent-apps preview of any screen (Android's FLAG_SECURE).
+  usePreventScreenCapture();
   useAutoLock();
   const [fontsReady] = useFonts(fonts);
   const sessionReady = useSession((s) => s.status) !== 'loading';

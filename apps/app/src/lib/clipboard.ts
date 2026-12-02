@@ -2,14 +2,14 @@ import { CLIPBOARD_CLEAR_MS } from '@rahasya/config';
 import { showCopied } from '@rahasya/motion';
 import * as Clipboard from 'expo-clipboard';
 import { Platform } from 'react-native';
+import { copySensitive } from './device-guard';
 
 /**
- * Copies a secret and wipes it from the clipboard 30 seconds later, unless something else was copied since.
- * TODO: on Android 13+ also flag the clip as sensitive so the system preview hides it; expo-clipboard has no
- * option for that yet, so it needs a small native add-on.
+ * Copies a secret and wipes it from the clipboard 30 seconds later, unless something else was copied since. On
+ * Android the clip is marked sensitive, so Android 13 and later never show it in the clipboard preview.
  */
 export async function copySecret(value: string) {
-  await Clipboard.setStringAsync(value);
+  await (copySensitive ? copySensitive(value) : Clipboard.setStringAsync(value));
   // The pill at the top counts down the same 30 s, then says the clipboard was cleared.
   showCopied();
   setTimeout(async () => {

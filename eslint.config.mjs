@@ -5,7 +5,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/coverage/**', '**/.expo/**', '**/.next/**', '**/.turbo/**', 'apps/api/src/generated/**', '**/*.d.ts'] },
+  { ignores: ['**/dist/**', '**/coverage/**', '**/.expo/**', '**/.turbo/**', '**/*.d.ts'] },
   js.configs.recommended,
   tseslint.configs.recommended,
   {
@@ -26,7 +26,7 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
-    files: ['**/__tests__/**', '**/*.test.{ts,tsx}', '**/*.spec.ts', '**/test/**', '**/jest.setup.ts'],
+    files: ['**/__tests__/**', '**/*.test.{ts,tsx}', '**/jest.setup.ts'],
     languageOptions: { globals: globals.jest },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },

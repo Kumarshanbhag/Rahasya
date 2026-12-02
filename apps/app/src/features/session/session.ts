@@ -1,230 +1,370 @@
-import { ApiError, type ApiClient, type Device, type KdfParams } from '@rahasya/api-client';
-import { CRYPTO, LOCKOUT } from '@rahasya/config';
-import { createAccountKeys, deriveKeys, fromBase64, open, ready, rewrapVaultKey, toBase64, unlockVault, wipe, WrongPasswordError } from '@rahasya/crypto';
+import { BACKUP, CRYPTO, FINGERPRINT, LOCKOUT } from '@rahasya/config';
+import {
+  createAccountKeys,
+  createRecoveryKey,
+  fromBase64,
+  type KdfParams,
+  openJson,
+  randomId,
+  ready,
+  rewrapVaultKey,
+  sealJson,
+  toBase64,
+  unlockVault,
+  wipe,
+  WrongPasswordError,
+} from '@rahasya/crypto';
 import { createStore } from 'zustand/vanilla';
-import type { DeviceStore, SavedAccount } from './device-store.types';
+import type { Biometrics, DeviceStore, SavedVault } from './device-store.types';
 import { UnlockFailed } from './unlock-failed';
 
 export { UnlockFailed };
 
 /**
- * signed-out: no account on this device (welcome, sign up, sign in).
- * locked: an account is saved here; the master password unlocks it, offline.
+ * no-vault: nothing on this phone yet (set up a new vault, or restore a backup).
+ * locked: a vault is here; the master password or a fingerprint opens it.
  * unlocked: the vault key is in memory and the vault is open.
  */
-export type SessionStatus = 'loading' | 'signed-out' | 'locked' | 'unlocked';
+export type SessionStatus = 'loading' | 'no-vault' | 'locked' | 'unlocked';
+
+/**
+ * Whether a fingerprint can open the vault right now, and if not, why: it's off; the phone restarted; the master
+ * password hasn't been typed for 7 days; or too many fingerprints failed.
+ */
+export type FingerprintState = 'off' | 'ready' | 'restarted' | 'expired' | 'too-many';
+
+export type FingerprintResult = 'unlocked' | 'cancelled' | 'failed' | 'changed' | 'password';
+
+/** The parts of a backup that describe the master password and recovery key it was made with. */
+export type BackupKeys = Pick<SavedVault, 'vaultId' | 'kdfSalt' | 'kdfParams' | 'wrappedVaultKey' | 'passwordChangedAt' | 'keyCheck'> &
+  Pick<SavedVault, 'recoveryWrappedVaultKey' | 'recoveryChangedAt'>;
 
 type SessionState = {
   status: SessionStatus;
-  email?: string;
+  vaultId?: string;
   /** Only ever in memory; locking wipes it. */
   vaultKey?: Uint8Array;
+  fingerprint: FingerprintState;
+  hasRecoveryKey: boolean;
+  lastBackup?: { at: string; entries: number };
+  backupSnoozedUntil?: number;
   load(): Promise<void>;
-  signUp(email: string, password: string): Promise<void>;
-  signIn(email: string, password: string, totpCode: string | undefined): Promise<void>;
+  /** Sets up a new vault on this phone with the master password, and opens it. */
+  setUp(password: string): Promise<void>;
+  /** Throws UnlockFailed with the tries left, or how long to wait. */
   unlock(password: string): Promise<void>;
+  unlockWithFingerprint(): Promise<FingerprintResult>;
   lock(): void;
-  signOut(): Promise<void>;
-  /**
-   * Changes the master password while the vault is open. The current password is checked here first; only the
-   * vault key's wrapping changes, and the server signs out every other device. Throws "Incorrect master password".
-   */
+  /** Whether this phone has a strong fingerprint sensor with a fingerprint enrolled. */
+  fingerprintAvailable(): Promise<boolean>;
+  setFingerprint(on: boolean): Promise<void>;
+  /** Checks the current password, then re-wraps the vault key under the new one. Throws "Incorrect master password". */
   changeMasterPassword(current: string, next: string): Promise<void>;
+  /** Makes a new recovery key (replacing any earlier one on this phone) and returns it, to be shown once. */
+  makeRecoveryKey(): Promise<string>;
+  /** Asks for a fingerprint, or checks the master password if one is given: used before exporting or merging. */
+  confirm(password?: string): Promise<boolean>;
+  /** A copy of what the phone keeps about its vault, for writing a backup. */
+  savedVault(): SavedVault;
   /**
-   * Runs an API call with the access token. An expired token is refreshed once and the call retried; if the
-   * refresh is refused, this device was signed out elsewhere and the session signs out here too.
+   * A restored backup becomes this phone's vault, replacing any vault that was here: its fingerprint key is removed
+   * and its key wiped. With a new password (after using the recovery key), it replaces the backup's.
    */
-  authorized<T>(call: (accessToken: string) => Promise<T>): Promise<T>;
+  restore(keys: BackupKeys, vaultKey: Uint8Array, newPassword?: string): Promise<void>;
+  /** A newer master password found in a backup being merged: checks it opens this same vault, then uses it here too. */
+  adoptPassword(keys: BackupKeys, password: string): Promise<void>;
+  /** A newer recovery key found in a backup being merged is used here too. */
+  adoptRecoveryKey(keys: BackupKeys): Promise<void>;
+  noteBackup(entries: number): Promise<void>;
+  snoozeBackupReminder(): Promise<void>;
 };
 
 type Deps = {
-  api: ApiClient;
   device: DeviceStore;
-  deviceInfo: Device;
-  /** Argon2id settings for new accounts; tests pass cheaper ones. */
+  biometrics: Biometrics;
+  /** When the phone last started; null where that can't be known (the browser preview). */
+  bootTime?: () => number | null;
+  /** Argon2id settings for new vaults; tests pass cheaper ones. */
   kdfParams?: KdfParams;
   now?: () => number;
 };
 
+const KEY_CHECK = 'rahasya';
+
 /** Lets the "working…" state paint before the slow key derivation blocks the thread. */
 const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-export function createSession({ api, device, deviceInfo, kdfParams = { ...CRYPTO.argon2 }, now = Date.now }: Deps) {
-  let saved: SavedAccount | null = null;
-  // Wrong unlocks on this device. Kept in memory: the lockout slows a person at the keyboard; the cost of
-  // Argon2id is what protects the saved wrapped key against offline guessing.
-  let failedUnlocks = 0;
-  let waitUntil = 0;
-  // A refresh token works once, so calls that expire together share one refresh.
-  let refreshing: Promise<string> | null = null;
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+export function createSession({ device, biometrics, bootTime = () => null, kdfParams = { ...CRYPTO.argon2 }, now = Date.now }: Deps) {
+  let saved: SavedVault | null = null;
 
   return createStore<SessionState>()((set, get) => {
-    async function finishSignIn(email: string, account: Omit<SavedAccount, 'email' | 'deviceId'> & { deviceId: string }, vaultKey: Uint8Array) {
-      saved = { email, ...account };
-      await device.save(saved);
-      failedUnlocks = 0;
-      set({ status: 'unlocked', email, vaultKey });
+    function fingerprintState(v: SavedVault): FingerprintState {
+      if (!v.fingerprint) return 'off';
+      if (v.failedFingerprints >= FINGERPRINT.maxFailures) return 'too-many';
+      if (now() - v.passwordTypedAt >= FINGERPRINT.passwordEveryMs) return 'expired';
+      const boot = bootTime();
+      if (boot !== null && (v.bootTime === null || Math.abs(boot - v.bootTime) > FINGERPRINT.bootToleranceMs)) return 'restarted';
+      return 'ready';
     }
 
-    function freshAccessToken(account: SavedAccount) {
-      refreshing ??= api
-        .refresh(account.refreshToken)
-        .then(async ({ accessToken, refreshToken }) => {
-          saved = { ...account, accessToken, refreshToken };
-          await device.save(saved);
-          return accessToken;
-        })
-        .finally(() => (refreshing = null));
-      return refreshing;
+    /** Saves the record and mirrors what the screens show from it. */
+    async function keep(next: SavedVault) {
+      await device.save(next);
+      saved = next;
+      set({
+        vaultId: next.vaultId,
+        fingerprint: fingerprintState(next),
+        hasRecoveryKey: !!next.recoveryWrappedVaultKey,
+        lastBackup: next.lastBackup,
+        backupSnoozedUntil: next.backupSnoozedUntil,
+      });
+    }
+
+    const record = () => {
+      if (!saved) throw new Error('There is no vault on this phone');
+      return saved;
+    };
+    const openKey = () => {
+      const { vaultKey } = get();
+      if (!vaultKey) throw new Error('The vault is locked');
+      return vaultKey;
+    };
+    const opensCheck = (key: Uint8Array, keyCheck: string) => {
+      try {
+        return openJson<string>(key, fromBase64(keyCheck)) === KEY_CHECK;
+      } catch {
+        return false;
+      }
+    };
+    /** The master password was just typed: fingerprint unlock is good again for another 7 days. */
+    const passwordTyped = (v: SavedVault): SavedVault => ({
+      ...v,
+      failedUnlocks: 0,
+      waitUntil: 0,
+      failedFingerprints: 0,
+      passwordTypedAt: now(),
+      bootTime: bootTime(),
+    });
+
+    function freshRecord(vaultKey: Uint8Array, keys: Omit<BackupKeys, 'keyCheck'>): SavedVault {
+      const at = new Date(now()).toISOString();
+      return passwordTyped({
+        ...keys,
+        keyCheck: toBase64(sealJson(vaultKey, KEY_CHECK)),
+        createdAt: at,
+        fingerprint: false,
+        passwordTypedAt: 0,
+        bootTime: null,
+        failedUnlocks: 0,
+        waitUntil: 0,
+        failedFingerprints: 0,
+      });
     }
 
     return {
       status: 'loading',
+      fingerprint: 'off',
+      hasRecoveryKey: false,
 
       async load() {
         await ready();
-        saved = await device.read();
-        set(saved ? { status: 'locked', email: saved.email } : { status: 'signed-out', email: undefined });
+        const found = await device.read();
+        if (!found) return set({ status: 'no-vault' });
+        await keep(found);
+        set({ status: 'locked' });
       },
 
-      async signUp(rawEmail, password) {
-        const email = rawEmail.trim().toLowerCase();
+      async setUp(password) {
         await nextFrame();
         const keys = createAccountKeys(password, kdfParams);
-        const session = await api.register({
-          email,
-          authKey: toBase64(keys.authKey),
-          kdfSalt: toBase64(keys.kdfSalt),
-          kdfParams: keys.kdfParams,
-          wrappedVaultKey: toBase64(keys.wrappedVaultKey),
-          device: deviceInfo,
-        });
         wipe(keys.authKey);
-        const { accessToken, refreshToken, userId, deviceId } = session;
-        await finishSignIn(
-          email,
-          {
-            userId,
-            deviceId,
-            accessToken,
-            refreshToken,
+        const at = new Date(now()).toISOString();
+        await keep(
+          freshRecord(keys.vaultKey, {
+            vaultId: randomId(),
             kdfSalt: toBase64(keys.kdfSalt),
             kdfParams: keys.kdfParams,
             wrappedVaultKey: toBase64(keys.wrappedVaultKey),
-          },
-          keys.vaultKey,
+            passwordChangedAt: at,
+          }),
         );
-      },
-
-      async signIn(rawEmail, password, totpCode) {
-        const email = rawEmail.trim().toLowerCase();
-        const { kdfSalt, kdfParams: params } = await api.prelogin(email);
-        await nextFrame();
-        const { authKey, wrapKey } = deriveKeys(password, fromBase64(kdfSalt), params);
-        try {
-          const session = await api.login({ email, authKey: toBase64(authKey), ...(totpCode && { totpCode }), device: { ...deviceInfo, id: saved?.deviceId } });
-          const vaultKey = open(wrapKey, fromBase64(session.wrappedVaultKey));
-          const { accessToken, refreshToken, userId, deviceId } = session;
-          await finishSignIn(
-            email,
-            { userId, deviceId, accessToken, refreshToken, kdfSalt, kdfParams: params, wrappedVaultKey: session.wrappedVaultKey },
-            vaultKey,
-          );
-        } finally {
-          wipe(authKey, wrapKey);
-        }
+        set({ status: 'unlocked', vaultKey: keys.vaultKey });
       },
 
       async unlock(password) {
-        if (!saved) throw new Error('No account on this device');
-        if (now() < waitUntil) throw new UnlockFailed(0, waitUntil - now());
+        const v = record();
+        if (now() < v.waitUntil) throw new UnlockFailed(0, v.waitUntil - now());
         await nextFrame();
         try {
           const { authKey, vaultKey } = unlockVault(password, {
-            kdfSalt: fromBase64(saved.kdfSalt),
-            kdfParams: saved.kdfParams,
-            wrappedVaultKey: fromBase64(saved.wrappedVaultKey),
+            kdfSalt: fromBase64(v.kdfSalt),
+            kdfParams: v.kdfParams,
+            wrappedVaultKey: fromBase64(v.wrappedVaultKey),
           });
           wipe(authKey);
-          failedUnlocks = 0;
+          await keep(passwordTyped(v));
           set({ status: 'unlocked', vaultKey });
         } catch (e) {
           if (!(e instanceof WrongPasswordError)) throw e;
-          failedUnlocks++;
-          const triesLeft = LOCKOUT.maxTries - failedUnlocks;
-          if (triesLeft > 0) throw new UnlockFailed(triesLeft);
-          failedUnlocks = 0;
-          waitUntil = now() + LOCKOUT.waitMs;
-          throw new UnlockFailed(0, LOCKOUT.waitMs);
+          // Past the free tries, each failure doubles the wait. Saved, so restarting the app doesn't reset it.
+          const failedUnlocks = v.failedUnlocks + 1;
+          const over = failedUnlocks - LOCKOUT.maxTries;
+          const wait = over >= 0 ? Math.min(LOCKOUT.waitMs * 2 ** over, LOCKOUT.maxWaitMs) : 0;
+          await keep({ ...v, failedUnlocks, waitUntil: wait ? now() + wait : 0 });
+          throw wait ? new UnlockFailed(0, wait) : new UnlockFailed(LOCKOUT.maxTries - failedUnlocks);
         }
+      },
+
+      async unlockWithFingerprint() {
+        const v = record();
+        if (fingerprintState(v) !== 'ready') return 'password';
+        const released = await biometrics.release();
+        if (released instanceof Uint8Array && opensCheck(released, v.keyCheck)) {
+          await keep({ ...v, failedFingerprints: 0 });
+          set({ status: 'unlocked', vaultKey: released });
+          return 'unlocked';
+        }
+        if (released === 'cancelled') return 'cancelled';
+        if (released === 'failed') {
+          await keep({ ...v, failedFingerprints: v.failedFingerprints + 1 });
+          return get().fingerprint === 'ready' ? 'failed' : 'password';
+        }
+        // The fingerprints on the phone changed, so Android destroyed the key: the master password is needed, and
+        // fingerprint unlock has to be turned on again.
+        if (released instanceof Uint8Array) wipe(released);
+        await biometrics.forget().catch(() => undefined);
+        await keep({ ...v, fingerprint: false });
+        return 'changed';
       },
 
       lock() {
         const { vaultKey } = get();
         if (vaultKey) wipe(vaultKey);
-        set({ status: saved ? 'locked' : 'signed-out', vaultKey: undefined });
+        set({ status: saved ? 'locked' : 'no-vault', vaultKey: undefined });
       },
 
-      async signOut() {
-        if (saved) await api.logout(saved.accessToken).catch(() => undefined); // signing out locally must work offline
-        get().lock();
-        await device.forget();
-        saved = null;
-        set({ status: 'signed-out', email: undefined });
+      fingerprintAvailable: () => biometrics.available(),
+
+      async setFingerprint(on) {
+        const v = record();
+        if (on) {
+          await biometrics.store(openKey());
+          await keep({ ...v, fingerprint: true, failedFingerprints: 0 });
+        } else {
+          await biometrics.forget();
+          await keep({ ...v, fingerprint: false });
+        }
       },
 
       async changeMasterPassword(current, next) {
-        if (!saved) throw new Error('No account on this device');
-        const account = saved;
+        const v = record();
         await nextFrame();
         let proof: ReturnType<typeof unlockVault>;
         try {
-          proof = unlockVault(current, {
-            kdfSalt: fromBase64(account.kdfSalt),
-            kdfParams: account.kdfParams,
-            wrappedVaultKey: fromBase64(account.wrappedVaultKey),
-          });
+          proof = unlockVault(current, { kdfSalt: fromBase64(v.kdfSalt), kdfParams: v.kdfParams, wrappedVaultKey: fromBase64(v.wrappedVaultKey) });
         } catch (e) {
           if (e instanceof WrongPasswordError) throw new Error('Incorrect master password', { cause: e });
           throw e;
         }
         const changed = rewrapVaultKey(next, proof.vaultKey, kdfParams);
-        try {
-          const body = {
-            currentAuthKey: toBase64(proof.authKey),
-            authKey: toBase64(changed.authKey),
+        wipe(proof.authKey, proof.vaultKey, changed.authKey);
+        await keep(
+          passwordTyped({
+            ...v,
             kdfSalt: toBase64(changed.kdfSalt),
             kdfParams: changed.kdfParams,
             wrappedVaultKey: toBase64(changed.wrappedVaultKey),
-          };
-          await get().authorized((token) => api.rotateKey(token, body));
-          saved = { ...(saved ?? account), kdfSalt: body.kdfSalt, kdfParams: body.kdfParams, wrappedVaultKey: body.wrappedVaultKey };
-          await device.save(saved);
-        } finally {
-          wipe(proof.authKey, proof.vaultKey, changed.authKey);
+            passwordChangedAt: new Date(now()).toISOString(),
+          }),
+        );
+      },
+
+      async makeRecoveryKey() {
+        const { text, wrappedVaultKey } = createRecoveryKey(openKey());
+        await keep({ ...record(), recoveryWrappedVaultKey: toBase64(wrappedVaultKey), recoveryChangedAt: new Date(now()).toISOString() });
+        return text;
+      },
+
+      async confirm(password) {
+        const v = record();
+        if (password === undefined) return fingerprintState(v) === 'ready' && biometrics.confirm('Confirm it’s you');
+        await nextFrame();
+        try {
+          const proof = unlockVault(password, { kdfSalt: fromBase64(v.kdfSalt), kdfParams: v.kdfParams, wrappedVaultKey: fromBase64(v.wrappedVaultKey) });
+          wipe(proof.authKey, proof.vaultKey);
+          await keep(passwordTyped(v));
+          return true;
+        } catch (e) {
+          if (e instanceof WrongPasswordError) return false;
+          throw e;
         }
       },
 
-      async authorized(call) {
-        if (!saved) throw new ApiError(401, 'Sign in first.');
-        const account = saved;
-        try {
-          return await call(account.accessToken);
-        } catch (e) {
-          if (!(e instanceof ApiError && e.status === 401)) throw e;
+      savedVault: () => ({ ...record() }),
+
+      async restore(keys, vaultKey, newPassword) {
+        if (!opensCheck(vaultKey, keys.keyCheck)) throw new Error('This key doesn’t open this backup');
+        let password: Omit<BackupKeys, 'keyCheck' | 'vaultId' | 'recoveryWrappedVaultKey' | 'recoveryChangedAt'> = keys;
+        if (newPassword !== undefined) {
+          await nextFrame();
+          const changed = rewrapVaultKey(newPassword, vaultKey, kdfParams);
+          wipe(changed.authKey);
+          password = {
+            kdfSalt: toBase64(changed.kdfSalt),
+            kdfParams: changed.kdfParams,
+            wrappedVaultKey: toBase64(changed.wrappedVaultKey),
+            passwordChangedAt: new Date(now()).toISOString(),
+          };
         }
-        let token: string;
+        const fresh = freshRecord(vaultKey, {
+          vaultId: keys.vaultId,
+          kdfSalt: password.kdfSalt,
+          kdfParams: password.kdfParams,
+          wrappedVaultKey: password.wrappedVaultKey,
+          passwordChangedAt: password.passwordChangedAt,
+          recoveryWrappedVaultKey: keys.recoveryWrappedVaultKey,
+          recoveryChangedAt: keys.recoveryChangedAt,
+        });
+        const previous = saved;
+        const previousKey = get().vaultKey;
+        await keep({ ...fresh, keyCheck: keys.keyCheck });
+        set({ status: 'unlocked', vaultKey });
+        // The fingerprint key opens the vault that was here before, so it goes; so does that vault's key.
+        if (previous?.fingerprint) await biometrics.forget().catch(() => undefined);
+        if (previousKey && previousKey !== vaultKey) wipe(previousKey);
+      },
+
+      async adoptPassword(keys, password) {
+        await nextFrame();
+        let opened: ReturnType<typeof unlockVault>;
         try {
-          token = await freshAccessToken(account);
+          opened = unlockVault(password, { kdfSalt: fromBase64(keys.kdfSalt), kdfParams: keys.kdfParams, wrappedVaultKey: fromBase64(keys.wrappedVaultKey) });
         } catch (e) {
-          if (!(e instanceof ApiError && e.status === 401)) throw e;
-          get().lock();
-          await device.forget();
-          saved = null;
-          set({ status: 'signed-out', email: undefined });
-          throw new ApiError(401, 'This device was signed out. Sign in again.');
+          if (e instanceof WrongPasswordError) throw new Error('Incorrect master password', { cause: e });
+          throw e;
         }
-        return call(token);
+        const same = sameBytes(opened.vaultKey, openKey());
+        wipe(opened.authKey, opened.vaultKey);
+        if (!same) throw new Error('This backup belongs to a different vault');
+        const { kdfSalt, kdfParams: params, wrappedVaultKey, passwordChangedAt } = keys;
+        await keep(passwordTyped({ ...record(), kdfSalt, kdfParams: params, wrappedVaultKey, passwordChangedAt }));
+      },
+
+      async adoptRecoveryKey(keys) {
+        const v = record();
+        if (!keys.recoveryWrappedVaultKey || !keys.recoveryChangedAt) return;
+        if (v.recoveryChangedAt && v.recoveryChangedAt >= keys.recoveryChangedAt) return;
+        await keep({ ...v, recoveryWrappedVaultKey: keys.recoveryWrappedVaultKey, recoveryChangedAt: keys.recoveryChangedAt });
+      },
+
+      async noteBackup(entries) {
+        await keep({ ...record(), lastBackup: { at: new Date(now()).toISOString(), entries }, backupSnoozedUntil: undefined });
+      },
+
+      async snoozeBackupReminder() {
+        await keep({ ...record(), backupSnoozedUntil: now() + BACKUP.snoozeMs });
       },
     };
   });

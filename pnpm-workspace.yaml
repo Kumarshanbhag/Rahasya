@@ -6,27 +6,17 @@ packages:
 # app's single copy of react and react-native, or hooks and context break.
 nodeLinker: hoisted
 
-# Prisma downloads its migration engine on install; nothing else needs install scripts.
-onlyBuiltDependencies:
-  - '@prisma/engines'
-  - prisma
-
-# The Prisma CLI pins a mysql2 with known issues; Rahasya never uses MySQL, and the patched release is the same major line.
 overrides:
-  mysql2: ^3.23.1
   # One React for the whole repo, the version Expo pins. Shared packages ask for "*", which would otherwise pull
   # the newest React into their own folder and break hooks. Update with each Expo SDK upgrade.
   react: 19.2.3
   react-dom: 19.2.3
-  # Security fixes in the same major line as what the parents ask for. Drop each once the parent ships it:
-  # body-parser (Express 5) and multer (Nest's Express adapter, fixed in @nestjs/platform-express 11.2.9) can be
-  # crashed by crafted requests; node-forge (Expo CLI) has signature-forgery and denial-of-service bugs.
-  body-parser: ^2.4.0
-  multer: ^2.5.0
+  # Security fix in the same major line as the Expo CLI asks for (signature-forgery and denial-of-service bugs).
+  # Drop it once the CLI ships it.
   node-forge: ^1.4.1
 
-# Accepted audit findings: each sits inside a build tool (Expo CLI, Prisma CLI, Jest) that only reads input we write,
-# never in the shipped app or the running API, and has no fix in a compatible version. Review when those tools update.
+# Accepted audit findings: each sits inside a build tool (Expo CLI, Jest) that only reads input we write,
+# never in the shipped app, and has no fix in a compatible version. Review when those tools update.
 auditConfig:
   ignoreGhsas:
     - GHSA-86w9-cpqp-85rv # node-forge in the Expo CLI: no patched version
@@ -34,7 +24,6 @@ auditConfig:
     - GHSA-qr28-fpjm-wq7f # decode-uri-component in Expo Router's query-string: fix needs a major query-string pins against
     - GHSA-vfj7-8cjw-p6xm # braces in Metro's file map: no patched version
     - GHSA-hp3w-g68c-fv3c # sprintf-js in Jest coverage tooling: no patched version
-    - GHSA-ggr8-5vv4-36mx # deepmerge-ts in Prisma's config loader: fix needs a major upgrade Prisma pins against
     - GHSA-w5hq-g745-h8pq # uuid in Expo's iOS project tooling: fix needs a major upgrade
     - GHSA-vcc3-ghjq-m6fr # decode-uri-component in Expo Router's dev tooling: fix needs a major upgrade
 
@@ -43,5 +32,5 @@ auditConfig:
 minimumReleaseAge: 10080
 blockExoticSubdeps: true
 # TODO: bring back `trustPolicy: no-downgrade` (refuse a release that lost its publish provenance). Turned off on
-# 12 Oct 2026 by the owner's choice: Prisma 7.10.0 and undici-types 6.21.0 shipped without provenance, which blocked
-# adding any package. Re-enable once both have newer releases in the lockfile, excusing any that still fail.
+# 12 Oct 2026 by the owner's choice: undici-types 6.21.0 shipped without provenance, which blocked adding any
+# package. Re-enable once it has a newer release in the lockfile, excusing any that still fail.

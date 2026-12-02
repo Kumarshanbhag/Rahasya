@@ -55,7 +55,7 @@ export function trashedEntries(entries: Record<string, Entry>) {
     .sort((a, b) => b.deletedAt!.localeCompare(a.deletedAt!));
 }
 
-/** Whole days until an entry in Trash is deleted forever (the server does it after 30 days), rounded up. */
+/** Whole days until an entry in Trash is deleted forever (the vault does it after 30 days), rounded up. */
 export function daysLeft(deletedAt: string, now: Date) {
   const remaining = new Date(deletedAt).getTime() + TRASH_RETENTION_MS - now.getTime();
   return Math.max(0, Math.ceil(remaining / (24 * 60 * 60 * 1000)));

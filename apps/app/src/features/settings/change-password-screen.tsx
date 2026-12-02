@@ -9,11 +9,11 @@ import { PageHeader } from './page-header';
 type Errors = { current?: string; next?: string; confirm?: string; form?: string };
 
 /**
- * Changing the master password while the vault is open. The new password follows the same rules as at sign-up;
- * the keys are re-derived on this device, and the server signs out every other device.
+ * Changing the master password while the vault is open. The new password follows the same rules as at setup; only
+ * the vault key is locked again under it, so no entry is re-encrypted. New backups use the new password; another
+ * phone with this vault asks for it once, the next time it updates from one of those backups.
  */
 export function ChangePasswordScreen() {
-  const email = useSession((s) => s.email) ?? '';
   const changeMasterPassword = useSession((s) => s.changeMasterPassword);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -21,7 +21,7 @@ export function ChangePasswordScreen() {
   const [errors, setErrors] = useState<Errors>({});
   const [working, setWorking] = useState(false);
   const [done, setDone] = useState(false);
-  const strength = checkMasterPassword(next, email);
+  const strength = checkMasterPassword(next);
 
   async function submit() {
     const found: Errors = {
@@ -50,7 +50,7 @@ export function ChangePasswordScreen() {
             Master password changed
           </Text>
           <Text className="font-body text-body text-muted">
-            Use your new master password from now on. Your other devices were signed out; sign in on them again with the new password.
+            Use your new master password from now on. Backups you make from now on open with it; older backups still open with the old one.
           </Text>
           <Button title="Done" onPress={() => router.back()} />
         </View>
@@ -82,9 +82,7 @@ export function ChangePasswordScreen() {
         <TextField label="Confirm new master password" value={confirm} onChangeText={setConfirm} error={errors.confirm} secret autoComplete="new-password" />
 
         <View className="rounded-card border border-warning bg-soft p-4">
-          <Text className="font-body text-label text-foreground">
-            No one can reset your master password, not even Rahasya. Choose one you will remember. Your other devices will be signed out.
-          </Text>
+          <Text className="font-body text-label text-foreground">No one can reset your master password, not even Rahasya. Choose one you will remember.</Text>
         </View>
 
         {errors.form && (

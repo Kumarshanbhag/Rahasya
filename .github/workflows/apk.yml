@@ -1,0 +1,62 @@
+name: Android APK
+
+# Builds the offline release APK on GitHub's servers: no Expo account or Android Studio needed. Runs on every push
+# to main, or by hand from the Actions tab ("Run workflow"). The APK and its SHA-256 checksum are attached to the
+# run under "Artifacts".
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push replaces a build still running for an older one.
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest # comes with the Android SDK
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      # RAHASYA_RELEASE=1 makes it the offline build: no internet permission.
+      - name: Generate the Android project
+        working-directory: apps/app
+        env:
+          RAHASYA_RELEASE: '1'
+        run: npx expo prebuild --platform android --clean --no-install
+
+      # TODO: sign with Rahasya's own key from GitHub secrets before sharing APKs. Until then the release build is
+      # signed with the Android debug key, which installs fine for testing but can't be updated by a properly
+      # signed release later (Android would ask to uninstall first, which deletes the vault: back up before).
+      - name: Build the APK
+        working-directory: apps/app/android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Name it and add its checksum
+        run: |
+          mkdir out
+          cp apps/app/android/app/build/outputs/apk/release/app-release.apk "out/rahasya-${GITHUB_SHA::7}.apk"
+          cd out && sha256sum *.apk | tee "rahasya-${GITHUB_SHA::7}.apk.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rahasya-apk
+          path: out/
+          retention-days: 30

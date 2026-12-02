@@ -3,7 +3,7 @@
 
 declare module 'uniwind' {
     export interface UniwindConfig {
-        themes: readonly ['light', 'dark', 'glass-wallet', 'daylight', 'holographic', 'console']
+        themes: readonly ['light', 'dark', 'glass-wallet', 'daylight', 'holographic']
     }
 }
 

@@ -50,19 +50,3 @@ export function themeCss() {
     '',
   ].join('\n');
 }
-
-/**
- * The admin console's stylesheet: one fixed theme, so the sizes and the console's colours all go straight in
- * @theme for Tailwind, with no variants to switch between.
- */
-export function adminCss() {
-  const vars: Record<string, string> = { ...themeVariables(themes.console) };
-  for (const [name, px] of Object.entries(radius)) vars[`--radius-${name}`] = `${px}px`;
-  for (const [name, px] of Object.entries(fontSize)) vars[`--text-${name}`] = `${px}px`;
-  return [
-    '/* Generated from packages/tokens/src by `pnpm --filter @rahasya/tokens build`. Edit the TypeScript, not this file. */',
-    '',
-    block('@theme', vars, ''),
-    '',
-  ].join('\n');
-}

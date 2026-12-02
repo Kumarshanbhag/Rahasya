@@ -1,9 +1,9 @@
-import { MOTION } from '@rahasya/config';
+import { BACKUP, MOTION } from '@rahasya/config';
 import { leave, Rise, showToast, SyncIndicator, take, VaultIris } from '@rahasya/motion';
 import { Button, EntryRow, GlassOrb, Icon, LabelChips, Screen, useTheme } from '@rahasya/ui';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
+import { Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '@/features/session';
@@ -75,15 +75,22 @@ function NavBar() {
   );
 }
 
+/** A backup is due once the last one (or none at all) is older than the reminder period, unless snoozed. */
+export const backupDue = (lastAt: string | undefined, snoozedUntil: number | undefined, now = Date.now()) =>
+  (!snoozedUntil || now >= snoozedUntil) && (!lastAt || now - Date.parse(lastAt) >= BACKUP.remindAfterMs);
+
 /**
  * The open vault: every entry, searchable and sorted, with each password one tap away from the list. Opening the
- * screen fetches changes made on other devices; pulling down (or the web's sync button) does it again and shows
- * its progress. Entries changed elsewhere are marked; one just saved glows; one moved to Trash leaves with Undo.
+ * screen reads the vault from the phone; pulling down reads it again. Entries changed by an update from a backup
+ * are marked; one just saved glows; one moved to Trash leaves with Undo. A reminder appears when the last backup
+ * is a month old.
  * The menu opens the group drawer; with a group chosen, the list shows that group and the groups inside it.
  */
 export function VaultHome({ groupId }: { groupId?: string }) {
   const { color } = useTheme();
-  const email = useSession((s) => s.email);
+  const lastBackup = useSession((s) => s.lastBackup);
+  const snoozedUntil = useSession((s) => s.backupSnoozedUntil);
+  const snooze = useSession((s) => s.snoozeBackupReminder);
   const lock = useSession((s) => s.lock);
   const entries = useVault((s) => s.entries);
   const groups = useVault((s) => s.groups);
@@ -216,11 +223,10 @@ export function VaultHome({ groupId }: { groupId?: string }) {
             <View className="flex-1">
               <Text className="font-body text-label text-muted">{greeting(new Date().getHours())}</Text>
               <Text numberOfLines={1} className="font-heading text-title text-foreground">
-                {email}
+                Your vault
               </Text>
             </View>
           )}
-          {Platform.OS === 'web' && <HeaderButton label="Sync" icon="refresh" onPress={() => refresh(true)} />}
           <HeaderButton label="Add entry" icon="plus" onPress={() => router.push(groupId ? `/entry/new?group=${groupId}` : '/entry/new')} />
           <HeaderButton label="Lock" icon="lock" onPress={() => setClosing(true)} />
         </Rise>
@@ -232,6 +238,24 @@ export function VaultHome({ groupId }: { groupId?: string }) {
           colors={color.accentGradient}
           onHidden={() => setSyncState('idle')}
         />
+
+        {!isEmpty && backupDue(lastBackup?.at, snoozedUntil) && (
+          <View className="mt-4 gap-3 rounded-card border border-warning bg-soft p-4">
+            <Text className="font-body text-label text-foreground">
+              {lastBackup
+                ? `Your last backup was on ${new Date(lastBackup.at).toLocaleDateString()}. Back up so a lost phone doesn't mean lost passwords.`
+                : 'Your vault isn’t backed up yet. Back up so a lost phone doesn’t mean lost passwords.'}
+            </Text>
+            <View className="flex-row gap-4">
+              <Pressable accessibilityRole="button" onPress={() => router.push('/settings/backup')} className="min-h-11 justify-center">
+                <Text className="font-heading text-label text-accent">Back up now</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={() => snooze()} className="min-h-11 justify-center">
+                <Text className="font-heading text-label text-muted">Remind me later</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
 
         {isEmpty ? (
           <Rise delayMs={riseDelay} index={1} className="flex-1 items-center justify-center gap-3">

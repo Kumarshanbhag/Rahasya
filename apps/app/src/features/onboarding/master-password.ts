@@ -3,11 +3,12 @@ import type { StrengthScore } from '@rahasya/ui';
 import { strengthOf } from '@/lib/password-strength';
 
 /**
- * Whether a new master password can be used, and how strong it is. Only a minimum length is enforced; the strength
- * score (the email address counts as a guess) is shown as advice and never blocks.
+ * Whether a new master password can be used, and how strong it is. It protects every backup file too, which anyone
+ * holding a copy can attack offline, so it needs both a minimum length and a strong score.
  */
-export function checkMasterPassword(password: string, email: string): { ok: boolean; score: StrengthScore; problem?: string } {
-  const score = strengthOf(password, [email, ...email.split(/[@.]/)]);
+export function checkMasterPassword(password: string): { ok: boolean; score: StrengthScore; problem?: string } {
+  const score = strengthOf(password, ['rahasya']);
   if (password.length < MASTER_PASSWORD.minLength) return { ok: false, score, problem: `Use at least ${MASTER_PASSWORD.minLength} characters` };
+  if (score < MASTER_PASSWORD.minScore) return { ok: false, score, problem: 'Too easy to guess. Add more words or characters.' };
   return { ok: true, score };
 }

@@ -12,8 +12,8 @@ import { daysLeft, trashedEntries } from './vault-list';
 const DAYS = TRASH_RETENTION_MS / (24 * 60 * 60 * 1000);
 
 /**
- * Trash: entries deleted in the last 30 days, each with the days left before it is deleted forever (the server
- * does that by itself). Restore brings an entry back exactly as it was; Delete forever asks first.
+ * Trash: entries deleted in the last 30 days, each with the days left before it is deleted forever (the vault
+ * does that by itself when it opens). Restore brings an entry back exactly as it was; Delete forever asks first.
  */
 export function TrashScreen() {
   const { color } = useTheme();

@@ -1,7 +1,7 @@
 import { screenFor } from '../entry';
 
 it.each([
-  ['signed-out', '/welcome'],
+  ['no-vault', '/welcome'],
   ['locked', '/unlock'],
   ['unlocked', '/'],
   ['loading', null],

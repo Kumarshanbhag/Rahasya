@@ -5,9 +5,11 @@ import { UnlockFailed } from '../unlock-failed';
 import { UnlockScreen } from '../unlock-screen';
 
 const mockUnlock = jest.fn();
-const mockSignOut = jest.fn();
+const mockFingerprint = jest.fn();
+const mockState = { fingerprint: 'off' as string, unlock: mockUnlock, unlockWithFingerprint: mockFingerprint };
 jest.mock('@/features/session', () => ({
-  useSession: (select: (s: object) => unknown) => select({ email: 'priya@example.com', unlock: mockUnlock, signOut: mockSignOut }),
+  useSession: (select: (s: object) => unknown) => select(mockState),
+  session: { getState: () => mockState },
 }));
 jest.mock('expo-router', () => ({ router: { replace: jest.fn() } }));
 jest.mock('@rahasya/motion', () => ({ ...jest.requireActual('@rahasya/motion'), take: jest.fn() }));
@@ -18,12 +20,39 @@ async function tryPassword(password = 'orbit candle mango thunder') {
   await fireEvent.press(screen.getByRole('button', { name: 'Unlock' }));
 }
 
-beforeEach(() => mockUnlock.mockResolvedValue(undefined));
+beforeEach(() => {
+  mockUnlock.mockResolvedValue(undefined);
+  mockState.fingerprint = 'off';
+});
 
-it('greets the person whose vault this is', async () => {
+it('welcomes back, with no fingerprint button when fingerprint unlock is off', async () => {
   await render(<UnlockScreen />);
   expect(screen.getByText('Welcome back')).toBeOnTheScreen();
-  expect(screen.getByText('priya@example.com')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Use fingerprint' })).toBeNull();
+});
+
+it('asks for the fingerprint straight away when it is allowed, and opens the vault', async () => {
+  mockState.fingerprint = 'ready';
+  mockFingerprint.mockResolvedValue('unlocked');
+  await render(<UnlockScreen />);
+  expect(mockFingerprint).toHaveBeenCalledTimes(1);
+  expect(router.replace).toHaveBeenCalledWith('/');
+});
+
+it('after a failed fingerprint, offers it again beside the master password', async () => {
+  mockState.fingerprint = 'ready';
+  mockFingerprint.mockResolvedValue('failed');
+  await render(<UnlockScreen />);
+  expect(await screen.findByText('Fingerprint not recognised. Try again, or enter your master password.')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Use fingerprint' }));
+  expect(mockFingerprint).toHaveBeenCalledTimes(2);
+});
+
+it('says why the master password is needed after the phone restarted', async () => {
+  mockState.fingerprint = 'restarted';
+  await render(<UnlockScreen />);
+  expect(screen.getByText('Your phone restarted, so enter your master password this time.')).toBeOnTheScreen();
+  expect(mockFingerprint).not.toHaveBeenCalled();
 });
 
 it('opens the vault with the right master password', async () => {
@@ -57,13 +86,6 @@ it('after the last try, counts down 30 s before unlocking is possible again', as
   await fireEvent.changeText(screen.getByLabelText('Master password'), 'orbit candle mango thunder');
   expect(screen.getByRole('button', { name: 'Unlock' })).toBeEnabled();
   jest.useRealTimers();
-});
-
-it('lets someone else sign in on this device instead', async () => {
-  await render(<UnlockScreen />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Sign out of this device' }));
-  expect(mockSignOut).toHaveBeenCalled();
-  expect(router.replace).toHaveBeenCalledWith('/welcome');
 });
 
 it('after locking from the vault, says the vault is locked', async () => {

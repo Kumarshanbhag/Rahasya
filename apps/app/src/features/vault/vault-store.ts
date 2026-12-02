@@ -50,9 +50,9 @@ type VaultState = {
   clear(): void;
 };
 
-type SessionAccess = { getState(): { vaultKey?: Uint8Array; email?: string } };
+type SessionAccess = { getState(): { vaultKey?: Uint8Array; vaultId?: string } };
 
-const empty = (): StoredVault => ({ revision: 0, items: {}, groups: {}, labels: {} });
+const empty = (): StoredVault => ({ revision: 0, items: {}, groups: {}, labels: {}, removed: {} });
 
 /**
  * The open vault. Entries are decrypted in memory only while unlocked; every change is encrypted first and then
@@ -65,9 +65,9 @@ export function createVault({ disk, session, now = () => new Date() }: { disk: V
     return vaultKey;
   };
   const owner = () => {
-    const { email } = session.getState();
-    if (!email) throw new Error('No account on this device');
-    return email;
+    const { vaultId } = session.getState();
+    if (!vaultId) throw new Error('There is no vault on this phone');
+    return vaultId;
   };
   const seal = (value: unknown) => toBase64(sealJson(key(), value));
 
@@ -83,6 +83,7 @@ export function createVault({ disk, session, now = () => new Date() }: { disk: V
         items: { ...stored.items },
         groups: { ...stored.groups },
         labels: { ...stored.labels },
+        removed: { ...stored.removed },
       };
       const result = change(next);
       await disk.write(owner(), next);
@@ -121,7 +122,14 @@ export function createVault({ disk, session, now = () => new Date() }: { disk: V
           const deletedAt = stored.items[id]!.deletedAt;
           return deletedAt && Date.parse(deletedAt) < cutoff;
         });
-        if (expired.length) await write((next) => expired.forEach((id) => delete next.items[id]));
+        if (expired.length) {
+          await write((next) =>
+            expired.forEach((id) => {
+              delete next.items[id];
+              next.removed![id] = now().toISOString();
+            }),
+          );
+        }
 
         const entries: Record<string, Entry> = {};
         let unreadable = 0;
@@ -178,7 +186,10 @@ export function createVault({ disk, session, now = () => new Date() }: { disk: V
       },
 
       async purge(id) {
-        await write((next) => delete next.items[id]);
+        await write((next) => {
+          delete next.items[id];
+          next.removed![id] = now().toISOString();
+        });
         const { [id]: _gone, ...rest } = get().entries;
         set({ entries: rest });
       },
@@ -187,7 +198,9 @@ export function createVault({ disk, session, now = () => new Date() }: { disk: V
         const siblings = Object.values(get().groups).filter((g) => g.parentId === parentId).length;
         const group: Group = { id: randomId(), parentId, name: name.trim(), sortOrder: siblings, createdAt: now().toISOString() };
         const nameEnc = seal(group.name);
-        await write((next) => (next.groups[group.id] = { parentId, nameEnc, sortOrder: group.sortOrder, createdAt: group.createdAt }));
+        await write(
+          (next) => (next.groups[group.id] = { parentId, nameEnc, sortOrder: group.sortOrder, createdAt: group.createdAt, updatedAt: group.createdAt }),
+        );
         set({ groups: { ...get().groups, [group.id]: group } });
         return group.id;
       },
@@ -195,14 +208,17 @@ export function createVault({ disk, session, now = () => new Date() }: { disk: V
       async renameGroup(id, name) {
         const group = { ...get().groups[id]!, name: name.trim() };
         const nameEnc = seal(group.name);
-        await write((next) => (next.groups[id] = { ...next.groups[id]!, nameEnc }));
+        await write((next) => (next.groups[id] = { ...next.groups[id]!, nameEnc, updatedAt: now().toISOString() }));
         set({ groups: { ...get().groups, [id]: group } });
       },
 
       async deleteGroup(id) {
         const gone = withSubgroups(get().groups, id);
         await write((next) => {
-          gone.forEach((g) => delete next.groups[g]);
+          gone.forEach((g) => {
+            delete next.groups[g];
+            next.removed![g] = now().toISOString();
+          });
           for (const [itemId, item] of Object.entries(next.items)) {
             if (item.groupId && gone.has(item.groupId)) next.items[itemId] = { ...item, groupId: null, revision: next.revision };
           }
@@ -217,7 +233,7 @@ export function createVault({ disk, session, now = () => new Date() }: { disk: V
       async addLabel(name) {
         const label: Label = { id: randomId(), name: name.trim(), createdAt: now().toISOString() };
         const nameEnc = seal(label.name);
-        await write((next) => (next.labels[label.id] = { nameEnc, createdAt: label.createdAt }));
+        await write((next) => (next.labels[label.id] = { nameEnc, createdAt: label.createdAt, updatedAt: label.createdAt }));
         set({ labels: { ...get().labels, [label.id]: label } });
         return label.id;
       },
@@ -225,13 +241,14 @@ export function createVault({ disk, session, now = () => new Date() }: { disk: V
       async renameLabel(id, name) {
         const label = { ...get().labels[id]!, name: name.trim() };
         const nameEnc = seal(label.name);
-        await write((next) => (next.labels[id] = { ...next.labels[id]!, nameEnc }));
+        await write((next) => (next.labels[id] = { ...next.labels[id]!, nameEnc, updatedAt: now().toISOString() }));
         set({ labels: { ...get().labels, [id]: label } });
       },
 
       async deleteLabel(id) {
         await write((next) => {
           delete next.labels[id];
+          next.removed![id] = now().toISOString();
           for (const [itemId, item] of Object.entries(next.items)) {
             if (item.labelIds.includes(id)) next.items[itemId] = { ...item, labelIds: item.labelIds.filter((l) => l !== id), revision: next.revision };
           }

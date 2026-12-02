@@ -1,9 +1,9 @@
-import type { DeviceStore, SavedAccount } from './device-store.types';
+import type { DeviceStore, SavedVault } from './device-store.types';
 
 const DB = 'rahasya';
 const STORE = 'device';
 const WRAPPING_KEY = 'wrapping-key';
-const ACCOUNT = 'account';
+const RECORD = 'vault-record';
 
 const request = <T>(req: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -38,21 +38,21 @@ async function wrappingKey() {
   return key;
 }
 
-/** Web: IndexedDB, encrypted under a non-extractable browser key. */
+/** In a browser (a preview for development, not shipped): IndexedDB, encrypted under a non-extractable browser key. */
 export const deviceStore: DeviceStore = {
   async read() {
-    const saved = await withStore<{ iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer } | undefined>('readonly', (s) => s.get(ACCOUNT));
+    const saved = await withStore<{ iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer } | undefined>('readonly', (s) => s.get(RECORD));
     if (!saved) return null;
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: saved.iv }, await wrappingKey(), saved.data);
-    return JSON.parse(new TextDecoder().decode(plain)) as SavedAccount;
+    return JSON.parse(new TextDecoder().decode(plain)) as SavedVault;
   },
-  async save(account) {
+  async save(vault) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await wrappingKey(), new TextEncoder().encode(JSON.stringify(account)));
-    await withStore('readwrite', (s) => s.put({ iv, data }, ACCOUNT));
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await wrappingKey(), new TextEncoder().encode(JSON.stringify(vault)));
+    await withStore('readwrite', (s) => s.put({ iv, data }, RECORD));
   },
   async forget() {
-    await withStore('readwrite', (s) => s.delete(ACCOUNT));
+    await withStore('readwrite', (s) => s.delete(RECORD));
     await withStore('readwrite', (s) => s.delete(WRAPPING_KEY));
   },
 };

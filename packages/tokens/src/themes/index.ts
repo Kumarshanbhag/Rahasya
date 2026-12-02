@@ -1,4 +1,3 @@
-import { consoleTheme } from './console';
 import { daylight } from './daylight';
 import { glassWallet } from './glass-wallet';
 import { holographic } from './holographic';
@@ -10,10 +9,9 @@ export const themes: Record<ThemeId, Theme> = {
   'glass-wallet': glassWallet,
   daylight,
   holographic,
-  console: consoleTheme,
 };
 
-/** The themes a user can choose between in the vault app (the console theme is admin-only). */
+/** The themes a user can choose between, in the order Settings shows them. */
 export const vaultThemes = [daylight, glassWallet, holographic];
 
 /** Light always shows Daylight; Dark shows the user's night theme; Auto follows the device's light or dark setting. */

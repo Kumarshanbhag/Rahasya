@@ -37,8 +37,9 @@ function setup(start: Partial<StoredVault> = {}) {
   const disk: VaultDisk = {
     read: jest.fn(async () => onDisk && structuredClone(onDisk)),
     write: jest.fn(async (_owner, vault) => void (onDisk = structuredClone(vault))),
+    remove: jest.fn(async () => void (onDisk = null)),
   };
-  const session = { getState: () => ({ vaultKey, email: 'priya@example.com' }) };
+  const session = { getState: () => ({ vaultKey, vaultId: 'v1' }) };
   const vault = createVault({ disk, session, now: () => NOW });
   return { disk, vault, onDisk: () => onDisk! };
 }
@@ -56,12 +57,12 @@ it('starts empty on a phone with no vault yet', async () => {
   expect(vault.getState().entries).toEqual({});
 });
 
-it('keeps each account in its own place on the phone', async () => {
+it('keeps the vault under its own id on the phone', async () => {
   const { vault, disk } = setup();
   await vault.getState().sync();
   await vault.getState().save({ data: login('Netflix') });
-  expect(disk.read).toHaveBeenCalledWith('priya@example.com');
-  expect(disk.write).toHaveBeenCalledWith('priya@example.com', expect.anything());
+  expect(disk.read).toHaveBeenCalledWith('v1');
+  expect(disk.write).toHaveBeenCalledWith('v1', expect.anything());
 });
 
 it('skips an entry it cannot decrypt instead of failing the whole vault, and leaves it on the phone', async () => {
@@ -88,7 +89,7 @@ it('a saved entry is still there after the app restarts', async () => {
   const first = setup();
   await first.vault.getState().sync();
   const { id } = await first.vault.getState().save({ data: login('Netflix') });
-  const again = createVault({ disk: first.disk, session: { getState: () => ({ vaultKey, email: 'priya@example.com' }) } });
+  const again = createVault({ disk: first.disk, session: { getState: () => ({ vaultKey, vaultId: 'v1' }) } });
   await again.getState().sync();
   expect(again.getState().entries[id]?.data.name).toBe('Netflix');
 });
