@@ -6,6 +6,11 @@ packages:
 # app's single copy of react and react-native, or hooks and context break.
 nodeLinker: hoisted
 
+# Install scripts are blocked except these. react-native-libsodium's only unpacks the prebuilt libsodium shipped
+# inside the package (tar of libsodium/build.tgz); without it the Android build can't find libsodium.so.
+onlyBuiltDependencies:
+  - react-native-libsodium
+
 overrides:
   # One React for the whole repo, the version Expo pins. Shared packages ask for "*", which would otherwise pull
   # the newest React into their own folder and break hooks. Update with each Expo SDK upgrade.
