@@ -15,8 +15,7 @@ function rule(name: string, message: string, validate: (value: unknown) => boole
 }
 
 /** Exactly `length` bytes, base64: keys and salts. */
-export const IsBytes = (length: number) =>
-  rule('isBytes', `$property must be ${length} bytes, base64`, (v) => decode(v)?.length === length);
+export const IsBytes = (length: number) => rule('isBytes', `$property must be ${length} bytes, base64`, (v) => decode(v)?.length === length);
 
 /**
  * A blob in Rahasya's ciphertext format: version 0x01 · algorithm 0x01 (XChaCha20-Poly1305) ·

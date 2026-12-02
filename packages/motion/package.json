@@ -1,0 +1,24 @@
+{
+  "name": "@rahasya/motion",
+  "version": "0.0.0",
+  "private": true,
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@rahasya/config": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "*",
+    "react-native-reanimated": "*",
+    "react-native-svg": "*",
+    "uniwind": "*",
+    "expo-haptics": "*",
+    "expo-linear-gradient": "*",
+    "react-native-gesture-handler": "*",
+    "react-native-worklets": "*"
+  }
+}

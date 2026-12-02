@@ -1,21 +1,6 @@
 import { CRYPTO, TOTP, WRAPPED_KEY_BYTES } from '@rahasya/config';
 import { Transform, Type } from 'class-transformer';
-import {
-  Equals,
-  IsDefined,
-  IsEmail,
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Length,
-  Matches,
-  Max,
-  MaxLength,
-  Min,
-  ValidateNested,
-} from 'class-validator';
+import { Equals, IsDefined, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { IsBytes, IsCiphertext } from '../common/bytes';
 
 const CODE = new RegExp(`^\\d{${TOTP.digits}}$`);

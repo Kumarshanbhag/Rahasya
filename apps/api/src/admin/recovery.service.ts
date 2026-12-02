@@ -9,7 +9,7 @@ import { PrismaService } from '../prisma.service';
 import { adminActor } from './admin-auth.service';
 import { OPEN_RECOVERY } from './admin-users.service';
 import type { AdminContext, RequestMeta } from './admin.guard';
-import { WebAuthnService } from './webauthn.service';
+import { AdminAuthService } from './admin-auth.service';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -22,7 +22,11 @@ function waitHours() {
   return hours;
 }
 
-const withPeople = { user: { select: { id: true, email: true } }, requestedBy: { select: { id: true, name: true } }, confirmedBy: { select: { id: true, name: true } } } as const;
+const withPeople = {
+  user: { select: { id: true, email: true } },
+  requestedBy: { select: { id: true, name: true } },
+  confirmedBy: { select: { id: true, name: true } },
+} as const;
 type RequestWithPeople = Prisma.RecoveryRequestGetPayload<{ include: typeof withPeople }>;
 
 const toRequest = (r: RequestWithPeople) => ({
@@ -41,7 +45,7 @@ const toRequest = (r: RequestWithPeople) => ({
 });
 
 /**
- * Emergency account recovery for a user who has lost their master password. The user opts in, an admin requests with a reason and confirms with a security key,
+ * Emergency account recovery for a user who has lost their master password. The user opts in, an admin requests with a reason and confirms with a fresh Google sign-in,
  * the user can cancel during the waiting period, and only the organisation's offline key can open the sealed vault key.
  * The server never can.
  */
@@ -50,7 +54,7 @@ export class RecoveryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly webauthn: WebAuthnService,
+    private readonly auth: AdminAuthService,
   ) {}
 
   // ---- the user's side (vault app) ----
@@ -61,12 +65,26 @@ export class RecoveryService {
     return { publicKey };
   }
 
+  async status(userId: string) {
+    const optedIn = await this.prisma.recoveryKey.count({ where: { userId, kind: 'RECOVERY' } });
+    return { optedIn: optedIn > 0 };
+  }
+
   async optIn(userId: string, sealedKey: string) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
     await this.prisma.$transaction(async (tx) => {
       const data = { sealedKey: bytes(sealedKey) };
       await tx.recoveryKey.upsert({ where: { userId_kind: { userId, kind: 'RECOVERY' } }, create: { userId, kind: 'RECOVERY', ...data }, update: data });
-      await this.audit.record({ actor: { type: 'user', id: userId, label: user.email }, action: 'recovery.opt_in', category: 'emergency', target: { id: userId, label: user.email }, result: 'success' }, tx);
+      await this.audit.record(
+        {
+          actor: { type: 'user', id: userId, label: user.email },
+          action: 'recovery.opt_in',
+          category: 'emergency',
+          target: { id: userId, label: user.email },
+          result: 'success',
+        },
+        tx,
+      );
     });
   }
 
@@ -75,8 +93,20 @@ export class RecoveryService {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
     await this.prisma.$transaction(async (tx) => {
       await tx.recoveryKey.deleteMany({ where: { userId, kind: 'RECOVERY' } });
-      await tx.recoveryRequest.updateMany({ where: { userId, status: { in: OPEN_RECOVERY } }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: 'user' } });
-      await this.audit.record({ actor: { type: 'user', id: userId, label: user.email }, action: 'recovery.opt_out', category: 'emergency', target: { id: userId, label: user.email }, result: 'success' }, tx);
+      await tx.recoveryRequest.updateMany({
+        where: { userId, status: { in: OPEN_RECOVERY } },
+        data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: 'user' },
+      });
+      await this.audit.record(
+        {
+          actor: { type: 'user', id: userId, label: user.email },
+          action: 'recovery.opt_out',
+          category: 'emergency',
+          target: { id: userId, label: user.email },
+          result: 'success',
+        },
+        tx,
+      );
     });
   }
 
@@ -91,13 +121,25 @@ export class RecoveryService {
       const request = await tx.recoveryRequest.findFirst({ where: { id, userId }, include: { user: { select: { email: true } } } });
       if (!request) throw new NotFoundException('Request not found');
       await this.cancel(tx, request.id, 'user');
-      await this.audit.record({ actor: { type: 'user', id: userId, label: request.user.email }, action: 'recovery.cancel', category: 'emergency', target: { id: userId, label: request.user.email }, result: 'cancelled' }, tx);
+      await this.audit.record(
+        {
+          actor: { type: 'user', id: userId, label: request.user.email },
+          action: 'recovery.cancel',
+          category: 'emergency',
+          target: { id: userId, label: request.user.email },
+          result: 'cancelled',
+        },
+        tx,
+      );
       return { id, status: 'cancelled' };
     });
   }
 
   private async cancel(tx: Prisma.TransactionClient, id: string, by: string) {
-    const { count } = await tx.recoveryRequest.updateMany({ where: { id, status: { in: OPEN_RECOVERY } }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: by } });
+    const { count } = await tx.recoveryRequest.updateMany({
+      where: { id, status: { in: OPEN_RECOVERY } },
+      data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: by },
+    });
     if (!count) throw new ConflictException('This request is no longer open');
   }
 
@@ -123,17 +165,29 @@ export class RecoveryService {
       const user = await tx.user.findUnique({ where: { id: userId }, include: { recoveryKeys: { where: { kind: 'RECOVERY' } } } });
       if (!user) throw new NotFoundException('User not found');
       if (!user.recoveryKeys.length) throw new BadRequestException("This user hasn't opted in to emergency recovery");
-      if (await tx.recoveryRequest.count({ where: { userId, status: { in: OPEN_RECOVERY } } })) throw new ConflictException('A request is already open for this user');
+      if (await tx.recoveryRequest.count({ where: { userId, status: { in: OPEN_RECOVERY } } }))
+        throw new ConflictException('A request is already open for this user');
       const request = await tx.recoveryRequest.create({ data: { userId, requestedById: admin.id, reason }, include: withPeople });
-      await this.audit.record({ actor: adminActor(admin), action: 'recovery.request', category: 'emergency', target: { id: userId, label: user.email }, reason, ...meta, result: 'requested' }, tx);
+      await this.audit.record(
+        {
+          actor: adminActor(admin),
+          action: 'recovery.request',
+          category: 'emergency',
+          target: { id: userId, label: user.email },
+          reason,
+          ...meta,
+          result: 'requested',
+        },
+        tx,
+      );
       // TODO: notify the user at once by email and on every device, once notifications exist.
       return toRequest(request);
     });
   }
 
-  /** One admin confirms with their own security key; that starts the waiting period. */
-  async confirm(admin: AdminContext, meta: RequestMeta, id: string, challengeId: string, response: Parameters<WebAuthnService['verifyAssertion']>[2]) {
-    await this.webauthn.verifyAssertion(challengeId, 'step-up', response, admin.id);
+  /** One admin confirms with a fresh Google sign-in of their own; that starts the waiting period. */
+  async confirm(admin: AdminContext, meta: RequestMeta, id: string, idToken: string) {
+    await this.auth.confirmFresh(admin, idToken);
     return this.prisma.$transaction(async (tx) => {
       const hours = waitHours();
       const now = new Date();
@@ -145,7 +199,10 @@ export class RecoveryService {
       const request = await tx.recoveryRequest.findUniqueOrThrow({ where: { id }, include: withPeople });
       const target = { id: request.user.id, label: request.user.email };
       await this.audit.record({ actor: adminActor(admin), action: 'recovery.confirm', category: 'emergency', target, ...meta, result: 'confirmed' }, tx);
-      await this.audit.record({ actor: { type: 'system', label: 'System' }, action: 'recovery.wait_started', category: 'emergency', target, reason: `${hours} h`, result: 'running' }, tx);
+      await this.audit.record(
+        { actor: { type: 'system', label: 'System' }, action: 'recovery.wait_started', category: 'emergency', target, reason: `${hours} h`, result: 'running' },
+        tx,
+      );
       // TODO: notify the user by email and on every device; they can cancel until the wait ends.
       return toRequest(request);
     });
@@ -157,7 +214,18 @@ export class RecoveryService {
       const request = await tx.recoveryRequest.findUnique({ where: { id }, include: { user: { select: { id: true, email: true } } } });
       if (!request) throw new NotFoundException('Request not found');
       await this.cancel(tx, id, admin.id);
-      await this.audit.record({ actor: adminActor(admin), action: 'recovery.cancel', category: 'emergency', target: { id: request.user.id, label: request.user.email }, reason, ...meta, result: 'cancelled' }, tx);
+      await this.audit.record(
+        {
+          actor: adminActor(admin),
+          action: 'recovery.cancel',
+          category: 'emergency',
+          target: { id: request.user.id, label: request.user.email },
+          reason,
+          ...meta,
+          result: 'cancelled',
+        },
+        tx,
+      );
       return { id, status: 'cancelled' };
     });
   }
@@ -179,7 +247,14 @@ export class RecoveryService {
     const key = await this.prisma.recoveryKey.findUnique({ where: { userId_kind: { userId: request.userId, kind: 'RECOVERY' } } });
     if (!key) throw new ConflictException('The user turned recovery off');
     // Logged before it is handed out, so an access can never go unrecorded.
-    await this.audit.record({ actor: adminActor(admin), action: 'recovery.package', category: 'emergency', target: { id: request.user.id, label: request.user.email }, ...meta, result: 'released' });
+    await this.audit.record({
+      actor: adminActor(admin),
+      action: 'recovery.package',
+      category: 'emergency',
+      target: { id: request.user.id, label: request.user.email },
+      ...meta,
+      result: 'released',
+    });
     return { requestId: id, user: request.user, sealedKey: b64(key.sealedKey) };
   }
 
@@ -195,12 +270,29 @@ export class RecoveryService {
       if (!count) throw new ConflictException('This request is no longer open');
       await tx.user.update({
         where: { id: request.userId },
-        data: { authHash, kdfSalt: bytes(dto.kdfSalt), kdfParams: { ...dto.kdfParams }, wrappedVaultKey: bytes(dto.wrappedVaultKey), failedLogins: 0, lockedUntil: null },
+        data: {
+          authHash,
+          kdfSalt: bytes(dto.kdfSalt),
+          kdfParams: { ...dto.kdfParams },
+          wrappedVaultKey: bytes(dto.wrappedVaultKey),
+          failedLogins: 0,
+          lockedUntil: null,
+        },
       });
       const now = new Date();
       await tx.device.updateMany({ where: { userId: request.userId, revokedAt: null }, data: { revokedAt: now } });
       await tx.refreshToken.updateMany({ where: { userId: request.userId, revokedAt: null }, data: { revokedAt: now } });
-      await this.audit.record({ actor: adminActor(admin), action: 'recovery.complete', category: 'emergency', target: { id: request.user.id, label: request.user.email }, ...meta, result: 'recovered' }, tx);
+      await this.audit.record(
+        {
+          actor: adminActor(admin),
+          action: 'recovery.complete',
+          category: 'emergency',
+          target: { id: request.user.id, label: request.user.email },
+          ...meta,
+          result: 'recovered',
+        },
+        tx,
+      );
     });
   }
 }

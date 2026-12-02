@@ -62,4 +62,10 @@ describe('StrengthMeter', () => {
     await inTheme(<StrengthMeter score={score} />);
     expect(screen.getByText(label)).toBeOnTheScreen();
   });
+
+  it('draws as a ring too, with the same words and value for screen readers', async () => {
+    await inTheme(<StrengthMeter score={3} variant="ring" />);
+    expect(screen.getByText('Strong')).toBeOnTheScreen();
+    expect(screen.getByRole('progressbar', { name: 'Password strength' })).toHaveAccessibilityValue({ now: 3, text: 'Strong' });
+  });
 });

@@ -1,6 +1,8 @@
-import { Button, GlassOrb, Screen, TextField } from '@rahasya/ui';
+import { CipherText, leave, OrbStage, type OrbPhase, take, tapTwiceFailure, tickSuccess } from '@rahasya/motion';
+import { MOTION } from '@rahasya/config';
+import { Button, GlassOrb, Screen, TextField, useTheme } from '@rahasya/ui';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useSession } from '@/features/session';
 import { triesLeftMessage, waitMessage } from './messages';
@@ -19,6 +21,13 @@ export function UnlockScreen() {
   const [waitUntil, setWaitUntil] = useState(0);
   const [now, setNow] = useState(Date.now);
   const [working, setWorking] = useState(false);
+  const { color } = useTheme();
+  // Arriving from the vault's Lock button: the orb appears and the rings close around it, then "Locked".
+  const [arrivedLocked, setArrivedLocked] = useState(() => take('locked') === true);
+  const [phase, setPhase] = useState<OrbPhase>(arrivedLocked ? 'locked' : 'idle');
+  const failure = useRef<UnlockFailed | null>(null);
+  const orbRef = useRef<View>(null);
+  const orbCentre = useRef<{ x: number; y: number }>(null);
   const waitMs = Math.max(0, waitUntil - now);
 
   useEffect(() => {
@@ -30,24 +39,43 @@ export function UnlockScreen() {
     return () => clearInterval(tick);
   }, [waitUntil]);
 
+  // While the keys are derived the rings draw and turn; a wrong password strains them, and the message follows.
   async function submit() {
     setError(undefined);
+    setArrivedLocked(false);
     setWorking(true);
+    setPhase('working');
+    // Where the vault will open from; measured now, while this screen is certainly still here.
+    orbRef.current?.measureInWindow((x, y, w, h) => (orbCentre.current = { x: x + w / 2, y: y + h / 2 }));
     try {
       await unlock(password);
+      tickSuccess();
+      if (orbCentre.current) leave('unlockedFrom', orbCentre.current);
       router.replace('/');
     } catch (e) {
       setPassword('');
       if (!(e instanceof UnlockFailed)) {
+        setPhase('idle');
         setError((e as Error).message);
-      } else if (e.retryAfterMs) {
-        setNow(Date.now());
-        setWaitUntil(Date.now() + e.retryAfterMs);
       } else {
-        setError(triesLeftMessage(e.triesLeft));
+        tapTwiceFailure();
+        failure.current = e;
+        setPhase('failure');
       }
     } finally {
       setWorking(false);
+    }
+  }
+
+  function showFailure() {
+    const e = failure.current;
+    setPhase('idle');
+    if (!e) return;
+    if (e.retryAfterMs) {
+      setNow(Date.now());
+      setWaitUntil(Date.now() + e.retryAfterMs);
+    } else {
+      setError(triesLeftMessage(e.triesLeft));
     }
   }
 
@@ -57,10 +85,21 @@ export function UnlockScreen() {
   }
 
   return (
-    <Screen narrow>
+    <Screen>
       <View className="flex-1 items-center justify-center gap-2">
-        <GlassOrb />
-        <Text className="mt-4 font-body text-body text-muted">Welcome back</Text>
+        <View ref={orbRef}>
+          <OrbStage phase={phase} orb={<GlassOrb />} colors={color.accentGradient} failureColor={color.danger} onFailureDone={showFailure} />
+        </View>
+        {arrivedLocked ? (
+          <CipherText
+            text="Locked"
+            mode="decrypt"
+            startMs={MOTION.timeline.lock.locked - MOTION.timeline.lock.orb}
+            className="mt-4 font-body text-body text-muted"
+          />
+        ) : (
+          <Text className="mt-4 font-body text-body text-muted">Welcome back</Text>
+        )}
         <Text className="font-heading text-title text-foreground">{email}</Text>
       </View>
       <View className="gap-4">

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { leave } from '@rahasya/motion';
 import { router } from 'expo-router';
 import { copySecret } from '@/lib/clipboard';
 import { blankEntry } from '../entry';
@@ -8,9 +9,20 @@ import type { Entry } from '../vault-store';
 const mockSave = jest.fn();
 const mockTrash = jest.fn();
 let mockEntries: Record<string, Entry> = {};
-jest.mock('@/features/vault', () => ({ useVault: (select: (s: object) => unknown) => select({ entries: mockEntries, save: mockSave, trash: mockTrash }) }));
+const mockGroups = {
+  work: { id: 'work', parentId: null, name: 'Work', sortOrder: 0, createdAt: '2026-10-01T00:00:00Z' },
+  banking: { id: 'banking', parentId: 'work', name: 'Banking', sortOrder: 0, createdAt: '2026-10-01T00:00:00Z' },
+};
+const mockLabels = { s: { id: 's', name: 'Shopping', createdAt: '2026-10-01T00:00:00Z' } };
+jest.mock('@/features/vault', () => ({
+  useVault: (select: (s: object) => unknown) => select({ entries: mockEntries, save: mockSave, trash: mockTrash, groups: mockGroups, labels: mockLabels }),
+}));
 jest.mock('@/lib/clipboard', () => ({ copySecret: jest.fn() }));
-jest.mock('expo-router', () => ({ router: { back: jest.fn(), replace: jest.fn(), canGoBack: () => true }, useLocalSearchParams: () => ({ id: 'e1' }) }));
+jest.mock('expo-router', () => ({
+  router: { back: jest.fn(), replace: jest.fn(), push: jest.fn(), canGoBack: () => true },
+  useLocalSearchParams: () => ({ id: 'e1' }),
+  useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
+}));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 
 beforeEach(() => {
@@ -20,7 +32,9 @@ beforeEach(() => {
   data.fields[3]!.value = 'Qv7#mR2!tL9x';
   data.fields[4]!.value = '4821';
   data.passwordHistory = [{ fieldId: data.fields[3]!.id, label: 'Password', value: 'older password', changedAt: '2026-09-01T00:00:00.000Z' }];
-  mockEntries = { e1: { id: 'e1', data, groupId: null, labelIds: [], revision: 3, createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-09-01T00:00:00Z', deletedAt: null } };
+  mockEntries = {
+    e1: { id: 'e1', data, groupId: null, labelIds: [], revision: 3, createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-09-01T00:00:00Z', deletedAt: null },
+  };
   mockSave.mockResolvedValue({ id: 'e1', conflict: false });
   mockTrash.mockResolvedValue(undefined);
 });
@@ -45,6 +59,12 @@ it('copies a visible value too', async () => {
   await render(<EntryScreen />);
   await fireEvent.press(screen.getByRole('button', { name: 'Copy Net-banking username' }));
   expect(copySecret).toHaveBeenCalledWith('priya.s84');
+});
+
+it('shows every field the edit page has, the name included, each with copy', async () => {
+  await render(<EntryScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy Bank' }));
+  expect(copySecret).toHaveBeenCalledWith('HDFC Bank');
 });
 
 it('stars and unstars the entry', async () => {
@@ -72,4 +92,24 @@ it('says so when the entry is gone', async () => {
   mockEntries = {};
   await render(<EntryScreen />);
   expect(screen.getByText("This entry isn't in your vault")).toBeOnTheScreen();
+});
+
+it('opens the entry for editing', async () => {
+  await render(<EntryScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
+  expect(router.push).toHaveBeenCalledWith('/entry/e1/edit');
+});
+
+it('after saving changes, marks the fields that were updated and added', async () => {
+  leave('updated', { id: 'e1', updated: ['Password'], added: ['Transaction PIN'] });
+  await render(<EntryScreen />);
+  expect(await screen.findByText('Updated')).toBeOnTheScreen();
+  expect(screen.getByText('Added')).toBeOnTheScreen();
+});
+
+it('shows where the entry is filed: its group path and labels', async () => {
+  mockEntries.e1 = { ...mockEntries.e1!, groupId: 'banking', labelIds: ['s'] };
+  await render(<EntryScreen />);
+  expect(screen.getByText('Work › Banking')).toBeOnTheScreen();
+  expect(screen.getByText('Shopping')).toBeOnTheScreen();
 });

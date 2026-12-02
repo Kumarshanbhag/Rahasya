@@ -37,7 +37,7 @@ export function SignInScreen() {
   }
 
   return (
-    <Screen scroll narrow>
+    <Screen>
       <View className="gap-6">
         <Text accessibilityRole="header" className="font-heading text-page text-foreground">
           Sign in

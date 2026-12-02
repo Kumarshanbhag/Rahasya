@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Smoke test against a running API: the vault-app flow end to end, with random bytes standing in for
-# what packages/crypto will produce. Usage: pnpm --filter @rahasya/api smoke  (API defaults to http://localhost:3000)
+# what packages/crypto will produce. Usage: pnpm --filter @rahasya/api smoke  (API defaults to http://localhost:5001)
 set -euo pipefail
 
-API="${API:-http://localhost:3000}"
+API="${API:-http://localhost:5001}"
 PASS=0
 
 b64() { openssl rand "$1" | base64 | tr -d '\n'; }

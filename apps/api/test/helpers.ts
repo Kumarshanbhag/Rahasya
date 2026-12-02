@@ -8,10 +8,29 @@ import { AdminsService } from '../src/admin/admins.service';
 import { AppModule } from '../src/app.module';
 import { setup } from '../src/main';
 import { PrismaService } from '../src/prisma.service';
-import { SoftKey } from './soft-key';
+import { GoogleIdentity } from '../src/admin/google-identity.service';
+
+/**
+ * Google's half of sign-in, for tests: a test token carries the claims Google would vouch for. Everything after
+ * Google's signature check (verified email, domain, freshness, who is an admin) runs as in production.
+ */
+class TestGoogleIdentity extends GoogleIdentity {
+  protected override async payload(idToken: string) {
+    if (!idToken.startsWith('test.')) throw new Error('Not a test token');
+    return JSON.parse(Buffer.from(idToken.slice(5), 'base64url').toString());
+  }
+}
+
+/** A Google ID token for tests, issued now unless told otherwise. Each one is unique, like Google's. */
+export function googleToken(email: string, claims: { email_verified?: boolean; hd?: string; iat?: number } = {}) {
+  const payload = { email, email_verified: true, iat: Math.floor(Date.now() / 1000), jti: randomUUID(), ...claims };
+  return `test.${Buffer.from(JSON.stringify(payload)).toString('base64url')}`;
+}
 
 export async function createApp({ throttle = false } = {}) {
-  let builder = Test.createTestingModule({ imports: [AppModule] });
+  let builder = Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(GoogleIdentity)
+    .useClass(TestGoogleIdentity);
   if (!throttle) builder = builder.overrideGuard(ThrottlerGuard).useValue({ canActivate: () => true });
   const app = (await builder.compile()).createNestApplication<NestExpressApplication>();
   await setup(app).listen(0); // bound once, so parallel supertest calls share one server
@@ -43,39 +62,25 @@ export async function signUp(app: NestExpressApplication, email?: string) {
   return { account, session: res.body, bearer: `Bearer ${res.body.accessToken}` };
 }
 
-export type AdminSession = Awaited<ReturnType<typeof acceptInvite>>;
+export type AdminSession = Awaited<ReturnType<typeof adminSignIn>>;
 
-/** Opens an admin invite link: registers a fresh security key, sets a password, signs in. */
-export async function acceptInvite(app: NestExpressApplication, inviteUrl: string, email: string) {
-  const api = () => request(app.getHttpServer());
-  const token = new URL(inviteUrl).searchParams.get('token')!;
-  const key = new SoftKey();
-  const password = `pw-${randomUUID()}`;
-  const reg = await api().post('/admin/auth/invite/options').send({ token }).expect(200);
-  await api().post('/admin/auth/invite/accept').send({ token, password, challengeId: reg.body.challengeId, response: key.register(reg.body.options) }).expect(204);
-  const session = await adminSignIn(app, email, password, key);
-  return { ...session, email, password, key, token };
+/** Signs an admin in with Google; an invited admin's first sign-in accepts the invite. */
+export async function adminSignIn(app: NestExpressApplication, email: string) {
+  const res = await request(app.getHttpServer())
+    .post('/admin/auth/google')
+    .send({ idToken: googleToken(email) })
+    .expect(200);
+  return { id: res.body.admin.id as string, email, bearer: `Bearer ${res.body.accessToken}` };
 }
 
-export async function adminSignIn(app: NestExpressApplication, email: string, password: string, key: SoftKey) {
-  const api = () => request(app.getHttpServer());
-  const first = await api().post('/admin/auth/signin').send({ email, password }).expect(200);
-  const res = await api().post('/admin/auth/signin/verify').send({ challengeId: first.body.challengeId, response: key.assert(first.body.options) }).expect(200);
-  return { id: res.body.admin.id as string, bearer: `Bearer ${res.body.accessToken}` };
-}
-
-/** The one super admin: created on the first run, rescued with break-glass on later runs (the test database is never wiped). */
+/** The one super admin: created on the first run, unfrozen and signed in on later runs (the test database is never wiped). */
 export async function superAdmin(app: NestExpressApplication) {
-  const existing = await app.get(PrismaService).admin.findFirst({ where: { isSuper: true } });
   const admins = app.get(AdminsService);
-  const { email, inviteUrl } = existing
-    ? ((await admins.breakGlass(existing.email, 'reset-keys')) as { email: string; inviteUrl: string })
-    : await admins.createSuperAdmin(`super-${randomUUID()}@rahasya.test`, 'Arjun Mehta');
-  return acceptInvite(app, inviteUrl, email);
+  const existing = await app.get(PrismaService).admin.findFirst({ where: { isSuper: true } });
+  if (existing) await app.get(PrismaService).admin.update({ where: { id: existing.id }, data: { status: 'ACTIVE' } });
+  const email = existing?.email ?? (await admins.createSuperAdmin(`super-${randomUUID()}@rahasya.test`, 'Arjun Mehta')).email;
+  return adminSignIn(app, email);
 }
 
-/** A fresh security-key touch from this admin, for step-up actions. */
-export async function stepUp(app: NestExpressApplication, admin: AdminSession) {
-  const res = await request(app.getHttpServer()).post('/admin/auth/step-up').set('Authorization', admin.bearer).expect(200);
-  return { challengeId: res.body.challengeId as string, response: admin.key.assert(res.body.options) };
-}
+/** A fresh Google sign-in by this admin, which privileged actions ask for. */
+export const confirmWithGoogle = (admin: AdminSession) => ({ idToken: googleToken(admin.email) });

@@ -31,7 +31,10 @@ describe('Sign up, sign in and sessions', () => {
 
   it('refuses a second account for the same email, whatever the case', async () => {
     const { account } = await signUp(app);
-    await api().post('/auth/register').send({ ...newAccount(), email: account.email.toUpperCase() }).expect(409);
+    await api()
+      .post('/auth/register')
+      .send({ ...newAccount(), email: account.email.toUpperCase() })
+      .expect(409);
   });
 
   it.each([
@@ -41,7 +44,10 @@ describe('Sign up, sign in and sessions', () => {
     ['Argon2id memory under the 32 MB floor', { kdfParams: { ...CRYPTO.argon2, memoryKiB: 16 * 1024 } }],
     ['a plaintext master password', { masterPassword: 'correct horse battery staple' }],
   ])('refuses %s', async (_, patch) => {
-    await api().post('/auth/register').send({ ...newAccount(), ...patch }).expect(400);
+    await api()
+      .post('/auth/register')
+      .send({ ...newAccount(), ...patch })
+      .expect(400);
   });
 
   it('prelogin returns the stored salt, and a stable fake one for unknown emails', async () => {
@@ -92,9 +98,19 @@ describe('Sign up, sign in and sessions', () => {
     await api().get('/devices').set('Authorization', `Bearer ${next.body.accessToken}`).expect(401);
   });
 
-  it('gives an unknown email the same answer as a wrong key', async () => {
-    const res = await login({ email: `nobody-${Date.now()}@example.com`, authKey: b64(32), device: { name: 'Pixel 8', platform: 'android' } }).expect(401);
-    expect(res.body.message).toBe('Incorrect email or master password');
+  it('gives an unknown email exactly the answers a wrong key gets, down to the countdown and the wait', async () => {
+    const { account } = await signUp(app);
+    const known = { email: account.email, authKey: b64(32), device: account.device };
+    const unknown = { ...known, email: `nobody-${Date.now()}@example.com` };
+    for (let i = 0; i < LOCKOUT.maxTries; i++) {
+      const [a, b] = await Promise.all([login(known), login(unknown)]);
+      expect(b.status).toBe(a.status);
+      expect(b.body).toEqual(a.body);
+    }
+    const [a, b] = await Promise.all([login(known), login(unknown)]);
+    expect([a.status, b.status]).toEqual([429, 429]);
+    expect(Object.keys(b.body).sort()).toEqual(Object.keys(a.body).sort());
+    expect(b.body.message).toBe(a.body.message);
   });
 
   it('refuses an expired refresh token, and the hourly job deletes it', async () => {
@@ -122,7 +138,11 @@ describe('Sign up, sign in and sessions', () => {
     const secret = unseal(user.totpSecretEnc!);
     const step = Math.floor(Date.now() / 30_000);
     const used = totp(secret, step);
-    await api().post('/auth/2fa/verify').set('Authorization', bearer).send({ code: used === '000000' ? '111111' : '000000' }).expect(400);
+    await api()
+      .post('/auth/2fa/verify')
+      .set('Authorization', bearer)
+      .send({ code: used === '000000' ? '111111' : '000000' })
+      .expect(400);
     await api().post('/auth/2fa/verify').set('Authorization', bearer).send({ code: used }).expect(200);
 
     const creds = { email: account.email, authKey: account.authKey, device: account.device };
@@ -137,7 +157,10 @@ describe('Sign up, sign in and sessions', () => {
 
     const list = await api().get('/devices').set('Authorization', bearer).expect(200);
     expect(list.body.map((d: { name: string; current: boolean }) => [d.name, d.current])).toEqual(
-      expect.arrayContaining([['Pixel 8', true], ['Laptop', false]]),
+      expect.arrayContaining([
+        ['Pixel 8', true],
+        ['Laptop', false],
+      ]),
     );
     await api().delete(`/devices/${laptop.body.deviceId}`).set('Authorization', bearer).expect(204);
     await api().get('/devices').set('Authorization', `Bearer ${laptop.body.accessToken}`).expect(401);
@@ -156,8 +179,16 @@ describe('Sign up, sign in and sessions', () => {
     const laptop = await login({ email: account.email, authKey: account.authKey, device: { name: 'Laptop', platform: 'web' } }).expect(200);
     const next = { authKey: b64(32), kdfSalt: b64(16), kdfParams: account.kdfParams, wrappedVaultKey: fakeBlob(32) };
 
-    await api().post('/account/rotate-key').set('Authorization', bearer).send({ ...next, currentAuthKey: b64(32) }).expect(401);
-    await api().post('/account/rotate-key').set('Authorization', bearer).send({ ...next, currentAuthKey: account.authKey }).expect(204);
+    await api()
+      .post('/account/rotate-key')
+      .set('Authorization', bearer)
+      .send({ ...next, currentAuthKey: b64(32) })
+      .expect(401);
+    await api()
+      .post('/account/rotate-key')
+      .set('Authorization', bearer)
+      .send({ ...next, currentAuthKey: account.authKey })
+      .expect(204);
 
     await api().get('/devices').set('Authorization', bearer).expect(200);
     await api().get('/devices').set('Authorization', `Bearer ${laptop.body.accessToken}`).expect(401);

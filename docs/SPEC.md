@@ -239,7 +239,7 @@ Reference frame 390 by 844 px; every screen exists in D9, D10 and D14, and its m
 ### Welcome, sign up, sign in (no mockup)
 
 - **Welcome:** glass orb, "Rahasya", "Your secrets, safely yours.", primary "Create account", secondary "Sign in".
-- **Create account:** email; master password with `StrengthMeter` (minimum 12 characters and "strong"); confirm; a warning that the master password cannot be reset by anyone unless the account belongs to an organisation with recovery; then key derivation with a progress line; then a printable recovery kit (email, server address, safety tips) and optional two-step sign-in setup.
+- **Create account:** email; master password with `StrengthMeter` (minimum 5 characters; the strength is advice, never enforced: product decision 7 Oct 2026); confirm; a warning that the master password cannot be reset by anyone unless the account belongs to an organisation with recovery; then key derivation with a progress line; then a printable recovery kit (email, server address, safety tips) and optional two-step sign-in setup.
 - **Sign in:** email, master password, 6-digit code when two-step sign-in is on; success plays M1, failure plays M2o.
 - **Done when:** no plaintext password leaves the device; the server receives only the authKey hash input (see Encryption).
 

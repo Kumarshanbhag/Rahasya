@@ -22,7 +22,9 @@ export function themeVariables(theme: Theme): Record<string, string> {
 }
 
 const block = (selector: string, vars: Record<string, string | number>, indent: string) =>
-  `${indent}${selector} {\n${Object.entries(vars).map(([k, v]) => `${indent}  ${k}: ${v};`).join('\n')}\n${indent}}`;
+  `${indent}${selector} {\n${Object.entries(vars)
+    .map(([k, v]) => `${indent}  ${k}: ${v};`)
+    .join('\n')}\n${indent}}`;
 
 /**
  * The stylesheet every app imports. Static sizes go in @theme; colours and fonts go in one variant per theme,
@@ -45,6 +47,22 @@ export function themeCss() {
     variants.map(([name, theme]) => block(`@variant ${name}`, themeVariables(theme), '    ')).join('\n\n'),
     '  }',
     '}',
+    '',
+  ].join('\n');
+}
+
+/**
+ * The admin console's stylesheet: one fixed theme, so the sizes and the console's colours all go straight in
+ * @theme for Tailwind, with no variants to switch between.
+ */
+export function adminCss() {
+  const vars: Record<string, string> = { ...themeVariables(themes.console) };
+  for (const [name, px] of Object.entries(radius)) vars[`--radius-${name}`] = `${px}px`;
+  for (const [name, px] of Object.entries(fontSize)) vars[`--text-${name}`] = `${px}px`;
+  return [
+    '/* Generated from packages/tokens/src by `pnpm --filter @rahasya/tokens build`. Edit the TypeScript, not this file. */',
+    '',
+    block('@theme', vars, ''),
     '',
   ].join('\n');
 }

@@ -1,4 +1,4 @@
-# Local Postgres 16 for the API (port 5433 so it never clashes with a Postgres already on 5432).
+# Local Postgres 16 for the API (port 4001 so it never clashes with a Postgres already on 5432).
 services:
   db:
     image: postgres:16-alpine
@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: rahasya
       POSTGRES_DB: rahasya
     ports:
-      - '5433:5432'
+      - '4001:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./apps/api/prisma/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro

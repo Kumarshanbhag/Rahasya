@@ -183,7 +183,11 @@ export class VaultService {
           where: { id: { in: items.map((i) => i.id) }, deletedAt: { lt: trashCutoff }, blob: { not: null } },
           select: { id: true },
         });
-        await this.purge(tx, still.map((i) => i.id), revision);
+        await this.purge(
+          tx,
+          still.map((i) => i.id),
+          revision,
+        );
       });
     }
     await this.prisma.itemHistory.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - HISTORY_RETENTION_MS) } } });

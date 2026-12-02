@@ -1,0 +1,31 @@
+@import 'tailwindcss';
+/* The Admin theme's colours, radii and type sizes, generated from packages/tokens. */
+@import '../../../../packages/tokens/admin.css';
+
+@font-face {
+  font-family: 'Sora-Regular';
+  src: url('/fonts/Sora-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Sora-SemiBold';
+  src: url('/fonts/Sora-SemiBold.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DMMono-Medium';
+  src: url('/fonts/DMMono-Medium.ttf') format('truetype');
+  font-display: swap;
+}
+
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-body), system-ui, sans-serif;
+}
+
+/* Every control shows where keyboard focus is. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}

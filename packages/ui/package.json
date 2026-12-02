@@ -4,16 +4,22 @@
   "private": true,
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
   "dependencies": {
-    "@rahasya/tokens": "workspace:*",
-    "@rahasya/config": "workspace:*"
+    "@rahasya/config": "workspace:*",
+    "@rahasya/motion": "workspace:*",
+    "@rahasya/tokens": "workspace:*"
   },
   "peerDependencies": {
     "expo-linear-gradient": "*",
     "react": "*",
     "react-native": "*",
+    "react-native-gesture-handler": "*",
+    "react-native-reanimated": "*",
+    "react-native-safe-area-context": "*",
     "react-native-svg": "*",
-    "uniwind": "*",
-    "react-native-safe-area-context": "*"
+    "uniwind": "*"
   }
 }

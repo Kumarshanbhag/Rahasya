@@ -6,7 +6,8 @@
   "types": "src/index.ts",
   "scripts": {
     "test": "jest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "recovery-keys": "tsx scripts/recovery-keys.ts"
   },
   "jest": {
     "testEnvironment": "node",

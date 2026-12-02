@@ -57,4 +57,22 @@ describe('EntryRow', () => {
     await inTheme(<EntryRow name="Home Wi-Fi notes" onPress={jest.fn()} />);
     expect(screen.queryByRole('button', { name: /Copy password/ })).toBeNull();
   });
+
+  it('confirms a copy from the list', async () => {
+    await inTheme(<EntryRow name="Netflix" onPress={jest.fn()} onCopy={jest.fn()} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Copy password for Netflix' }));
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeOnTheScreen();
+  });
+
+  it('offers Move to Trash to screen readers as well as by swipe or hover', async () => {
+    const onDelete = jest.fn();
+    await inTheme(<EntryRow name="Netflix" onPress={jest.fn()} onDelete={onDelete} />);
+    await fireEvent(screen.getByRole('button', { name: 'Netflix' }), 'accessibilityAction', { nativeEvent: { actionName: 'delete' } });
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks an entry changed on another device', async () => {
+    await inTheme(<EntryRow name="Netflix" onPress={jest.fn()} highlight="updated" />);
+    expect(screen.getByText('Updated')).toBeOnTheScreen();
+  });
 });

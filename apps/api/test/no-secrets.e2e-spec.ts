@@ -37,9 +37,16 @@ describe('Nothing secret reaches the logs', () => {
       const wrongKey = b64(32);
       secrets.push(wrongKey);
       await api().post('/auth/login').send({ email: account.email, authKey: wrongKey, device: account.device }).expect(401);
-      await api().post('/auth/register').send({ ...account, wrappedVaultKey: 'not base64!' }).expect(400);
+      await api()
+        .post('/auth/register')
+        .send({ ...account, wrappedVaultKey: 'not base64!' })
+        .expect(400);
       await api().put(`/vault/items/${randomUUID()}`).set('Authorization', user.bearer).send({ blob }).expect(200);
-      await api().put(`/vault/items/${randomUUID()}`).set('Authorization', user.bearer).send({ blob: Buffer.from('plaintext password').toString('base64') }).expect(400);
+      await api()
+        .put(`/vault/items/${randomUUID()}`)
+        .set('Authorization', user.bearer)
+        .send({ blob: Buffer.from('plaintext password').toString('base64') })
+        .expect(400);
       const twoStep = await api().post('/auth/2fa/setup').set('Authorization', user.bearer).expect(200);
       secrets.push(twoStep.body.secret);
       const next = await api().post('/auth/refresh').send({ refreshToken: session.refreshToken }).expect(200);

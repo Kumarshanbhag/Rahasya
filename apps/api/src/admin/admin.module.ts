@@ -13,11 +13,11 @@ import {
 import { AdminGuard, AdminIpGuard, AdminJwt } from './admin.guard';
 import { AdminsService } from './admins.service';
 import { RecoveryService } from './recovery.service';
-import { WebAuthnService } from './webauthn.service';
+import { GoogleIdentity } from './google-identity.service';
 
 @Module({
   imports: [AuthModule],
   controllers: [AdminAuthController, AdminUsersController, AdminAuditController, AdminRecoveryController, AdminAdminsController, UserRecoveryController],
-  providers: [AdminJwt, AdminGuard, AdminIpGuard, WebAuthnService, AdminAuthService, AdminUsersService, RecoveryService, AdminsService],
+  providers: [AdminJwt, AdminGuard, AdminIpGuard, GoogleIdentity, AdminAuthService, AdminUsersService, RecoveryService, AdminsService],
 })
 export class AdminModule {}

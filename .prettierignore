@@ -1,0 +1,12 @@
+pnpm-lock.yaml
+apps/api/src/generated/
+apps/api/prisma/migrations/
+*.md
+packages/tokens/theme.css
+# Rewritten by Expo and Uniwind whenever Metro starts
+.expo
+**/expo-env.d.ts
+**/uniwind-types.d.ts
+packages/tokens/admin.css
+**/.next
+**/next-env.d.ts

@@ -1,11 +1,4 @@
-import {
-  type CanActivate,
-  createParamDecorator,
-  type ExecutionContext,
-  ForbiddenException,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { type CanActivate, createParamDecorator, type ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { ADMIN_PERMISSIONS, ADMIN_SESSION_MS, type AdminPermission } from '@rahasya/config';
@@ -35,7 +28,10 @@ export function ipAllowed(ip: string | undefined, list = process.env.ADMIN_IP_AL
   const address = ip?.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/, '');
   if (!address || !isIP(address)) return false;
   const allowed = new BlockList();
-  for (const entry of list.split(',').map((s) => s.trim()).filter(Boolean)) {
+  for (const entry of list
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)) {
     const [net = '', bits] = entry.split('/');
     const type = isIP(net) === 6 ? 'ipv6' : 'ipv4';
     if (bits) allowed.addSubnet(net, Number(bits), type);
@@ -92,6 +88,12 @@ export const Meta = createParamDecorator((_: unknown, ctx: ExecutionContext): Re
 
 /** A short device name for the audit log ("Chrome", "Android"). TODO: add the city, which needs a GeoIP database. */
 export function deviceLabel(userAgent = '') {
-  const known: [RegExp, string][] = [[/Edg\//, 'Edge'], [/Firefox\//, 'Firefox'], [/Chrome\//, 'Chrome'], [/Safari\//, 'Safari'], [/Android|okhttp/i, 'Android']];
+  const known: [RegExp, string][] = [
+    [/Edg\//, 'Edge'],
+    [/Firefox\//, 'Firefox'],
+    [/Chrome\//, 'Chrome'],
+    [/Safari\//, 'Safari'],
+    [/Android|okhttp/i, 'Android'],
+  ];
   return known.find(([re]) => re.test(userAgent))?.[1] ?? (userAgent.slice(0, 60) || 'Unknown');
 }

@@ -11,14 +11,6 @@ import { VaultModule } from './vault/vault.module';
 export const AUTH_RATE_LIMIT = { ttl: 60_000, limit: 20 };
 
 @Module({
-  imports: [
-    PrismaModule,
-    AuditModule,
-    ScheduleModule.forRoot(),
-    ThrottlerModule.forRoot([AUTH_RATE_LIMIT]),
-    AuthModule,
-    VaultModule,
-    AdminModule,
-  ],
+  imports: [PrismaModule, AuditModule, ScheduleModule.forRoot(), ThrottlerModule.forRoot([AUTH_RATE_LIMIT]), AuthModule, VaultModule, AdminModule],
 })
 export class AppModule {}

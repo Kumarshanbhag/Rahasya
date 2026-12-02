@@ -4,7 +4,7 @@
  *
  * The whole account journey against a real running API: create an account, lock, unlock offline, sign out, then
  * sign in again as on a new device. Skipped unless E2E_API_URL points at an API, e.g.
- *   E2E_API_URL=http://localhost:3000 pnpm --filter @rahasya/app test session.e2e
+ *   E2E_API_URL=http://localhost:5001 pnpm --filter @rahasya/app test session.e2e
  */
 import { createApiClient } from '@rahasya/api-client';
 import { CRYPTO } from '@rahasya/config';
@@ -61,32 +61,40 @@ function memoryDevice() {
   expect(toBase64(laptop.getState().vaultKey!)).toBe(vaultKey);
 });
 
-(API ? it : it.skip)('an entry saved on one device opens on another, and the server only ever holds ciphertext', async () => {
+(API ? it : it.skip)('changes the master password: the new one works everywhere, the old one nowhere, other devices are signed out', async () => {
+  const { toBase64 } = require('@rahasya/crypto') as typeof import('@rahasya/crypto');
   const { createSession } = require('../session') as typeof import('../session');
-  const { createVault } = require('../../vault/vault-store') as typeof import('../../vault/vault-store');
-  const { blankEntry } = require('../../vault/entry') as typeof import('../../vault/entry');
   const api = createApiClient({ baseUrl: API!, fetch: nodeFetch });
   const deviceInfo = { name: 'Integration test', platform: 'web' as const };
-  const email = `e2e-vault-${Date.now()}@example.com`;
-  const password = 'orbit candle mango thunder';
+  const email = `e2e-change-${Date.now()}@example.com`;
+  const oldPassword = 'orbit candle mango thunder';
+  const newPassword = 'lantern pebble saffron quiet';
 
   const phone = createSession({ api, device: memoryDevice(), deviceInfo, kdfParams: FAST });
   await phone.getState().load();
-  await phone.getState().signUp(email, password);
-  const phoneVault = createVault({ api, session: phone });
-  const entry = blankEntry('bank');
-  entry.name = 'HDFC Bank';
-  entry.fields[4]!.value = '4821';
-  const { id } = await phoneVault.getState().save({ data: entry });
-
-  const raw = await phone.getState().authorized((token) => api.sync(token, 0));
-  expect(JSON.stringify(raw)).not.toContain('HDFC');
-  expect(JSON.stringify(raw)).not.toContain('4821');
+  await phone.getState().signUp(email, oldPassword);
+  const vaultKey = toBase64(phone.getState().vaultKey!);
 
   const laptop = createSession({ api, device: memoryDevice(), deviceInfo, kdfParams: FAST });
   await laptop.getState().load();
-  await laptop.getState().signIn(email, password, undefined);
-  const laptopVault = createVault({ api, session: laptop });
-  await laptopVault.getState().sync();
-  expect(laptopVault.getState().entries[id]?.data).toMatchObject({ name: 'HDFC Bank', fields: [expect.objectContaining({ label: 'Transaction PIN', value: '4821' })] });
+  await laptop.getState().signIn(email, oldPassword, undefined);
+
+  await phone.getState().changeMasterPassword(oldPassword, newPassword);
+
+  // This device: the vault stays open, and the new password unlocks the same vault key offline.
+  phone.getState().lock();
+  await expect(phone.getState().unlock(oldPassword)).rejects.toMatchObject({ triesLeft: 4 });
+  await phone.getState().unlock(newPassword);
+  expect(toBase64(phone.getState().vaultKey!)).toBe(vaultKey);
+
+  // The other device was signed out by the server.
+  await expect(laptop.getState().authorized((token) => api.sync(token, 0))).rejects.toMatchObject({ status: 401 });
+  expect(laptop.getState().status).toBe('signed-out');
+
+  // Signing in anywhere now needs the new password.
+  const tablet = createSession({ api, device: memoryDevice(), deviceInfo, kdfParams: FAST });
+  await tablet.getState().load();
+  await expect(tablet.getState().signIn(email, oldPassword, undefined)).rejects.toMatchObject({ status: 401 });
+  await tablet.getState().signIn(email, newPassword, undefined);
+  expect(toBase64(tablet.getState().vaultKey!)).toBe(vaultKey);
 });

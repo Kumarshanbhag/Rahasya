@@ -22,4 +22,12 @@ export const size = {
   form: 420,
   /** Side margin on phones. */
   gutter: 20,
+  /** The group drawer's width on phones. */
+  drawer: 318,
+  /** Desktop web: the sidebar (full and icons-only), the entry list pane, and the window widths where each layout starts. */
+  sidebar: 264,
+  sidebarCompact: 76,
+  listPane: 400,
+  desktopMin: 900,
+  desktopFull: 1200,
 } as const;

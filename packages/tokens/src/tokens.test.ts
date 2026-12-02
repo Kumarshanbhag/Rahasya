@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { contrastRatio, themeCss, themeFor, themes, themeVariables } from './index';
+import { adminCss, contrastRatio, themeCss, themeFor, themes, themeVariables } from './index';
 
 const all = Object.values(themes);
 
@@ -63,4 +63,12 @@ describe('generated CSS', () => {
   it('is up to date: run `pnpm --filter @rahasya/tokens build` after changing a token', () => {
     expect(readFileSync(join(__dirname, '..', 'theme.css'), 'utf8')).toBe(themeCss());
   });
+});
+
+it('gives the admin console its own fixed theme as one Tailwind @theme block', () => {
+  const css = adminCss();
+  expect(css).toContain('@theme {');
+  expect(css).toContain(`--color-accent: ${themes.console.color.accent};`);
+  expect(css).toContain('--radius-card: 22px;');
+  expect(css).not.toContain('@variant');
 });

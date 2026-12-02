@@ -34,6 +34,12 @@ export const hashAuthKey = (authKey: string) => hash(hashInput(authKey), AUTH_HA
 export class AuthService {
   /** Verified against for unknown emails, so they take as long as real ones. */
   private readonly dummyHash = hash(randomBytes(32).toString('hex'), AUTH_HASH);
+  /**
+   * Tries against emails with no account, counted like a real account's, so the countdown and the 30 s wait give
+   * nothing away about which emails exist.
+   * ponytail: kept in this process's memory; with several API instances, move it to the database or a shared cache.
+   */
+  private readonly unknownTries = new Map<string, { failed: number; lockedUntil: number }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -75,10 +81,8 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { email: dto.email } });
     if (!user) {
       await verify(await this.dummyHash, hashInput(dto.authKey));
-      throw new UnauthorizedException('Incorrect email or master password');
+      throw this.unknownAttempt(dto.email);
     }
-    if (user.status !== 'ACTIVE') throw new ForbiddenException('This account is locked');
-
     const attempt = await this.takeTry(user.id);
     if (attempt === null) throw await this.waitError(user.id);
     const triesLeft = LOCKOUT.maxTries - attempt;
@@ -103,6 +107,8 @@ export class AuthService {
     };
 
     if (!(await verify(user.authHash, hashInput(dto.authKey)))) throw await fail('Incorrect master password');
+    // Only after the key: otherwise anyone could learn which emails have a locked or suspended account.
+    if (user.status !== 'ACTIVE') throw new ForbiddenException('This account is locked');
     let step: number | null = null;
     if (user.totpEnabled) {
       if (!dto.totpCode) throw await fail('Enter your two-step code', true);
@@ -140,6 +146,28 @@ export class AuthService {
     return rows[0]?.failed_logins ?? null;
   }
 
+  /** The same answers a wrong key on a real account gets: tries counting down, then the wait. */
+  private unknownAttempt(email: string) {
+    const now = Date.now();
+    if (this.unknownTries.size > 10_000) {
+      for (const [key, value] of this.unknownTries) if (value.lockedUntil && value.lockedUntil <= now) this.unknownTries.delete(key);
+      // Still full, as under a spray of made-up emails: forget the oldest half, so memory stays bounded.
+      for (const key of this.unknownTries.keys()) {
+        if (this.unknownTries.size <= 5_000) break;
+        this.unknownTries.delete(key);
+      }
+    }
+    const entry = this.unknownTries.get(email) ?? { failed: 0, lockedUntil: 0 };
+    if (entry.lockedUntil > now) {
+      return new HttpException({ message: 'Too many attempts. Try again shortly.', retryAfterMs: entry.lockedUntil - now }, HttpStatus.TOO_MANY_REQUESTS);
+    }
+    entry.failed = entry.lockedUntil ? 1 : entry.failed + 1;
+    entry.lockedUntil = entry.failed >= LOCKOUT.maxTries ? now + LOCKOUT.waitMs : 0;
+    this.unknownTries.set(email, entry);
+    const triesLeft = LOCKOUT.maxTries - entry.failed;
+    return new UnauthorizedException({ message: 'Incorrect master password', triesLeft, ...(triesLeft === 0 && { retryAfterMs: LOCKOUT.waitMs }) });
+  }
+
   private async waitError(userId: string) {
     const { lockedUntil } = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { lockedUntil: true } });
     const retryAfterMs = Math.max(0, (lockedUntil?.getTime() ?? 0) - Date.now());
@@ -147,9 +175,7 @@ export class AuthService {
   }
 
   private async startSession(user: Pick<User, 'id' | 'wrappedVaultKey'>, device: DeviceDto) {
-    const known = device.id
-      ? await this.prisma.device.findFirst({ where: { id: device.id, userId: user.id, revokedAt: null } })
-      : null;
+    const known = device.id ? await this.prisma.device.findFirst({ where: { id: device.id, userId: user.id, revokedAt: null } }) : null;
     const { id: deviceId } = known
       ? await this.prisma.device.update({ where: { id: known.id }, data: { name: device.name, lastSeenAt: new Date() } })
       : await this.prisma.device.create({ data: { userId: user.id, name: device.name, platform: device.platform } });

@@ -6,13 +6,10 @@ import { NewCredentialsDto } from '../auth/auth.dto';
 import { AdminAuthService } from './admin-auth.service';
 import { AdminUsersService } from './admin-users.service';
 import {
-  AcceptInviteDto,
-  AdminSignInDto,
-  AssertionDto,
   AuditQuery,
+  GoogleTokenDto,
   HandoverDto,
   InviteAdminDto,
-  InviteTokenDto,
   InviteUserDto,
   ReasonDto,
   RecoveryQuery,
@@ -27,41 +24,16 @@ import { AdminGuard, type AdminContext, AdminIpGuard, CurrentAdmin, Meta, Permit
 import { AdminsService } from './admins.service';
 import { RecoveryService } from './recovery.service';
 
-/** Admin sign-in and accepting an admin invite. Allow-listed IPs only, rate-limited. */
+/** Admin sign-in with Google. Allow-listed IPs only, rate-limited. */
 @Controller('admin/auth')
 @UseGuards(AdminIpGuard, ThrottlerGuard)
 export class AdminAuthController {
   constructor(private readonly auth: AdminAuthService) {}
 
-  @Post('invite/options')
+  @Post('google')
   @HttpCode(200)
-  inviteOptions(@Body() dto: InviteTokenDto) {
-    return this.auth.inviteOptions(dto.token);
-  }
-
-  @Post('invite/accept')
-  @HttpCode(204)
-  acceptInvite(@Body() dto: AcceptInviteDto, @Meta() meta: RequestMeta) {
-    return this.auth.acceptInvite(dto, meta);
-  }
-
-  @Post('signin')
-  @HttpCode(200)
-  signIn(@Body() dto: AdminSignInDto, @Meta() meta: RequestMeta) {
-    return this.auth.signIn(dto, meta);
-  }
-
-  @Post('signin/verify')
-  @HttpCode(200)
-  verifySignIn(@Body() dto: AssertionDto, @Meta() meta: RequestMeta) {
-    return this.auth.verifySignIn(dto, meta);
-  }
-
-  @Post('step-up')
-  @HttpCode(200)
-  @UseGuards(AdminGuard)
-  stepUp(@CurrentAdmin() admin: AdminContext) {
-    return this.auth.stepUpOptions(admin);
+  signIn(@Body() dto: GoogleTokenDto, @Meta() meta: RequestMeta) {
+    return this.auth.signIn(dto.idToken, meta);
   }
 
   @Get('me')
@@ -144,7 +116,7 @@ export class AdminAuditController {
   }
 }
 
-/** Emergency recovery, the admin's side: request, confirm with a security key, cancel, recover after the wait. */
+/** Emergency recovery, the admin's side: request, confirm with a fresh Google sign-in, cancel, recover after the wait. */
 @Controller('admin/recovery')
 @UseGuards(AdminIpGuard, AdminGuard)
 @Permit('recovery')
@@ -168,8 +140,8 @@ export class AdminRecoveryController {
 
   @Post(':id/confirm')
   @HttpCode(200)
-  confirm(@CurrentAdmin() admin: AdminContext, @Meta() meta: RequestMeta, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssertionDto) {
-    return this.recovery.confirm(admin, meta, id, dto.challengeId, dto.response);
+  confirm(@CurrentAdmin() admin: AdminContext, @Meta() meta: RequestMeta, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleTokenDto) {
+    return this.recovery.confirm(admin, meta, id, dto.idToken);
   }
 
   @Post(':id/cancel')
@@ -199,6 +171,12 @@ export class UserRecoveryController {
   @Get('recovery/public-key')
   publicKey() {
     return this.recovery.publicKey();
+  }
+
+  /** Whether the user has turned emergency recovery on. */
+  @Get('account/recovery')
+  status(@CurrentAuth() auth: AuthContext) {
+    return this.recovery.status(auth.userId);
   }
 
   @Put('account/recovery')

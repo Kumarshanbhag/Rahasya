@@ -1,0 +1,146 @@
+import { GENERATOR, MOTION } from '@rahasya/config';
+import { generatePassword } from '@rahasya/crypto';
+import { CipherText, leave } from '@rahasya/motion';
+import { Button, Icon, Screen, StrengthMeter, useTheme } from '@rahasya/ui';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { Platform, Pressable, Switch, Text, View } from 'react-native';
+import { GenerateButton, Redraw } from '@/features/vault/generate-button';
+import { copySecret } from '@/lib/clipboard';
+import { crackTimeOf, strengthOf } from '@/lib/password-strength';
+import { LengthSlider } from './length-slider';
+
+type Kind = 'upper' | 'lower' | 'digits' | 'symbols';
+type Options = Record<Kind, boolean> & { length: number; avoidLookalikes: boolean };
+
+const KINDS: [Kind, string][] = [
+  ['upper', 'Upper case'],
+  ['lower', 'Lower case'],
+  ['digits', 'Digits'],
+  ['symbols', 'Symbols'],
+];
+const DEFAULTS: Options = { length: GENERATOR.defaultLength, upper: true, lower: true, digits: true, symbols: true, avoidLookalikes: false };
+
+const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+function Toggle({ label, value, disabled, onChange }: { label: string; value: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+  const { color } = useTheme();
+  return (
+    <View className="min-h-12 flex-row items-center justify-between">
+      <Text className="font-body text-body text-foreground">{label}</Text>
+      <Switch
+        accessible
+        accessibilityLabel={label}
+        value={value}
+        disabled={disabled}
+        onValueChange={onChange}
+        trackColor={{ true: color.accent, false: color.soft }}
+        thumbColor={color.onAccent}
+        // The web colours the knob of a switched-on toggle separately, teal unless told otherwise.
+        {...(Platform.OS === 'web' && { activeThumbColor: color.onAccent })}
+      />
+    </View>
+  );
+}
+
+/**
+ * Making a strong password on this device: shown large, with its strength and how long guessing it would take.
+ * Refresh makes another; length and the kinds of character are adjustable. Copy it, or take it into a new login.
+ * TODO(spec): "Use password" has no destination in the spec; it opens a new login with the password filled in.
+ */
+export function GeneratorScreen() {
+  const { color } = useTheme();
+  const [options, setOptions] = useState(DEFAULTS);
+  const [password, setPassword] = useState(() => generatePassword(DEFAULTS));
+  // Refresh scrambles the password and locks it left to right; once settled, digits and symbols take the accent.
+  const [plays, setPlays] = useState(0);
+  const [settled, setSettled] = useState(true);
+
+  function change(next: Partial<Options>) {
+    const merged = { ...options, ...next };
+    setOptions(merged);
+    setPassword(generatePassword(merged));
+  }
+
+  function refresh() {
+    setPassword(generatePassword(options));
+    setSettled(false);
+    setPlays((p) => p + 1);
+  }
+
+  const kindsOn = KINDS.filter(([kind]) => options[kind]).length;
+
+  return (
+    <Screen layout="top">
+      <View className="gap-6">
+        <View className="flex-row items-center gap-3">
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={goBack} className="size-11 items-center justify-center rounded-full bg-soft">
+            <Icon name="back" color={color.accent} />
+          </Pressable>
+          <Text accessibilityRole="header" className="font-heading text-title text-foreground">
+            Generator
+          </Text>
+        </View>
+
+        <View className="min-h-28 justify-center rounded-card border border-surface-edge bg-surface px-5 py-6">
+          {settled ? (
+            <Text accessibilityLabel="Generated password" className="text-center font-mono text-title text-foreground">
+              {[...password].map((ch, i) => (
+                <Text key={i} className={/[A-Za-z]/.test(ch) ? undefined : 'text-accent'}>
+                  {ch}
+                </Text>
+              ))}
+            </Text>
+          ) : (
+            <CipherText
+              accessibilityLabel="Generated password"
+              text={password}
+              mode="decrypt"
+              playKey={plays}
+              stepMs={MOTION.cipher.regenerateStepMs}
+              onDone={() => setSettled(true)}
+              className="text-center font-mono text-title text-foreground"
+            />
+          )}
+        </View>
+
+        <View className="flex-row items-center gap-5">
+          <Redraw playKey={plays}>
+            <StrengthMeter score={strengthOf(password)} variant="ring" />
+          </Redraw>
+          <View className="flex-1 gap-3">
+            <Text className="font-body text-body text-muted">{crackTimeOf(password)} to crack</Text>
+            <GenerateButton label="password" onPress={refresh} />
+          </View>
+        </View>
+
+        <View className="gap-1">
+          <View className="flex-row items-center justify-between">
+            <Text className="font-body text-body text-foreground">Length</Text>
+            <Text className="font-heading text-label text-accent">{options.length} characters</Text>
+          </View>
+          <LengthSlider value={options.length} onChange={(length) => change({ length })} />
+        </View>
+
+        <View>
+          {KINDS.map(([kind, label]) => (
+            // The last kind left on can't be switched off: a password needs some characters to draw from.
+            <Toggle key={kind} label={label} value={options[kind]} disabled={options[kind] && kindsOn === 1} onChange={(on) => change({ [kind]: on })} />
+          ))}
+          <Toggle label="Avoid look-alikes" value={options.avoidLookalikes} onChange={(avoidLookalikes) => change({ avoidLookalikes })} />
+        </View>
+
+        <View className="gap-3">
+          <Button title="Copy" variant="secondary" onPress={() => copySecret(password)} />
+          <Button
+            title="Use password"
+            onPress={() => {
+              leave('generated', { password });
+              router.push('/entry/new');
+            }}
+          />
+        </View>
+      </View>
+    </Screen>
+  );
+}

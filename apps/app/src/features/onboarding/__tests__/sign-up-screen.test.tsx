@@ -35,13 +35,17 @@ it('rates the master password while it is typed', async () => {
 
 it.each([
   ['an invalid email', { email: 'priya@' }, 'Enter a valid email address'],
-  ['a short master password', { password: 'short' }, 'Use at least 12 characters'],
-  ['a guessable master password', { password: 'password1234' }, 'Too easy to guess. Add more unrelated words.'],
+  ['a short master password', { password: 'abcd' }, 'Use at least 5 characters'],
   ['a confirmation that differs', { confirm: `${STRONG}!` }, "The passwords don't match"],
 ])('explains %s instead of creating the account', async (_, input, message) => {
   await fillIn(input);
   expect(screen.getByText(message)).toBeOnTheScreen();
   expect(mockSignUp).not.toHaveBeenCalled();
+});
+
+it('accepts a weak master password, showing its strength only as advice', async () => {
+  await fillIn({ password: 'password1234', confirm: 'password1234' });
+  expect(mockSignUp).toHaveBeenCalledWith('priya@example.com', 'password1234');
 });
 
 it('creates the account, then shows the recovery kit', async () => {

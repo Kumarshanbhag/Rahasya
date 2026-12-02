@@ -1,18 +1,6 @@
 import { LIMITS } from '@rahasya/config';
 import { Type } from 'class-transformer';
-import {
-  ArrayMaxSize,
-  ArrayMinSize,
-  IsArray,
-  IsBoolean,
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsUUID,
-  Max,
-  Min,
-  ValidateNested,
-} from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsUUID, Max, Min, ValidateNested } from 'class-validator';
 import { IsCiphertext } from '../common/bytes';
 
 export class SyncQuery {
@@ -42,7 +30,11 @@ export class GroupInput {
 }
 
 export class PutGroupsDto {
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(LIMITS.batchMax) @ValidateNested({ each: true }) @Type(() => GroupInput)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(LIMITS.batchMax)
+  @ValidateNested({ each: true })
+  @Type(() => GroupInput)
   groups!: GroupInput[];
 }
 
@@ -53,6 +45,10 @@ export class LabelInput {
 }
 
 export class PutLabelsDto {
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(LIMITS.batchMax) @ValidateNested({ each: true }) @Type(() => LabelInput)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(LIMITS.batchMax)
+  @ValidateNested({ each: true })
+  @Type(() => LabelInput)
   labels!: LabelInput[];
 }

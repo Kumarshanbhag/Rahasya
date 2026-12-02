@@ -4,5 +4,32 @@ dist/
 coverage/
 *.tsbuildinfo
 .env
+.env.*
+!.env.example
 .DS_Store
 apps/api/src/generated/
+
+# Documentation: only the key files are tracked
+docs/*
+!docs/SPEC.md
+!docs/DEPLOYMENT.md
+Documentation/
+*.docx
+*.pdf
+*.md
+!/README.md
+!/CLAUDE.md
+!/docs/SPEC.md
+!/docs/DEPLOYMENT.md
+!/apps/api/README.md
+!/apps/admin/CLAUDE.md
+!/apps/admin/AGENTS.md
+
+# Editor and AI-assistant files
+.agents/
+.claude/
+.windsurf/
+skills-lock.json
+.vscode/
+.idea/
+*.log

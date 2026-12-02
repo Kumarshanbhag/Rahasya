@@ -122,7 +122,10 @@ describe('unlocking on this device', () => {
     for (let left = LOCKOUT.maxTries - 1; left >= 0; left--) {
       await expect(session.getState().unlock('wrong password!!')).rejects.toMatchObject({ triesLeft: left });
     }
-    const waiting = await session.getState().unlock(PASSWORD).catch((e: unknown) => e);
+    const waiting = await session
+      .getState()
+      .unlock(PASSWORD)
+      .catch((e: unknown) => e);
     expect(waiting).toBeInstanceOf(UnlockFailed);
     expect(waiting).toMatchObject({ retryAfterMs: LOCKOUT.waitMs });
     expect(session.getState().status).toBe('locked');
@@ -195,5 +198,57 @@ describe('calling the API with the session', () => {
     const { session } = await signedIn(fakeApi());
     await expect(session.getState().authorized(() => Promise.reject(new ApiError(403, 'This account is locked')))).rejects.toMatchObject({ status: 403 });
     expect(session.getState().status).toBe('locked');
+  });
+});
+
+describe('changing the master password', () => {
+  const NEW_PASSWORD = 'lantern pebble saffron quiet';
+
+  async function unlocked(api = fakeApi({ rotateKey: jest.fn(async () => undefined) })) {
+    const account = existingAccount();
+    const store = fakeDevice(account.saved);
+    const session = createSession({ api, device: store, deviceInfo: device, kdfParams: FAST });
+    await session.getState().load();
+    await session.getState().unlock(PASSWORD);
+    return { session, store, api, account };
+  }
+
+  it('proves the current password, sends the new derived values and keeps the vault open', async () => {
+    const { session, store, api, account } = await unlocked();
+    await session.getState().changeMasterPassword(PASSWORD, NEW_PASSWORD);
+
+    const body = api.rotateKey.mock.calls[0]![1];
+    expect(api.rotateKey).toHaveBeenCalledWith('jwt', expect.anything());
+    expect(body.currentAuthKey).toBe(toBase64(account.keys.authKey));
+    expect(body.authKey).not.toBe(body.currentAuthKey);
+    expect(fromBase64(body.wrappedVaultKey)).toHaveLength(WRAPPED_KEY_BYTES);
+    expect(JSON.stringify(body)).not.toContain(NEW_PASSWORD);
+
+    const saved = store.save.mock.calls.at(-1)![0];
+    expect(saved).toMatchObject({ kdfSalt: body.kdfSalt, wrappedVaultKey: body.wrappedVaultKey, accessToken: 'jwt' });
+    expect(session.getState().status).toBe('unlocked');
+
+    session.getState().lock();
+    await expect(session.getState().unlock(PASSWORD)).rejects.toBeInstanceOf(UnlockFailed);
+    await session.getState().unlock(NEW_PASSWORD);
+    expect(session.getState().status).toBe('unlocked');
+  });
+
+  it('refuses a wrong current password without sending or saving anything', async () => {
+    const { session, store, api } = await unlocked();
+    const saves = store.save.mock.calls.length;
+    await expect(session.getState().changeMasterPassword('not the password', NEW_PASSWORD)).rejects.toThrow('Incorrect master password');
+    expect(api.rotateKey).not.toHaveBeenCalled();
+    expect(store.save.mock.calls.length).toBe(saves);
+  });
+
+  it('keeps the old password when the server refuses the change', async () => {
+    const { session, store } = await unlocked(fakeApi({ rotateKey: jest.fn(async () => Promise.reject(new ApiError(400, "Can't reach Rahasya."))) }));
+    const saves = store.save.mock.calls.length;
+    await expect(session.getState().changeMasterPassword(PASSWORD, NEW_PASSWORD)).rejects.toThrow("Can't reach Rahasya.");
+    expect(store.save.mock.calls.length).toBe(saves);
+    session.getState().lock();
+    await session.getState().unlock(PASSWORD);
+    expect(session.getState().status).toBe('unlocked');
   });
 });

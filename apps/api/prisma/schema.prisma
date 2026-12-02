@@ -184,10 +184,10 @@ model ItemLabel {
   @@map("item_labels")
 }
 
-// ---- Admin console: admins, security keys, roles, user invites, audit log, emergency recovery ----
+// ---- Admin console: admins (signing in with Google), roles, user invites, audit log, emergency recovery ----
 
 enum AdminStatus {
-  INVITED // invite sent; no password or security key yet
+  INVITED // invited; becomes ACTIVE at their first Google sign-in
   ACTIVE
   SUSPENDED
   FROZEN // break-glass freeze of the super admin
@@ -213,41 +213,20 @@ model Admin {
   id              String      @id @default(uuid()) @db.Uuid
   email           String      @unique
   name            String
-  passwordHash    String?     @map("password_hash")
   roleId          String      @map("role_id") @db.Uuid
   /// The one protected super admin. A flag, not a role, so no role change can remove it.
   isSuper         Boolean     @default(false) @map("is_super")
   status          AdminStatus @default(INVITED)
-  /// SHA-256 of the invite token; cleared once the invite is accepted.
-  inviteHash      String?     @unique @map("invite_hash")
   inviteExpiresAt DateTime?   @map("invite_expires_at") @db.Timestamptz(3)
   invitedById     String?     @map("invited_by") @db.Uuid
   lastLoginAt     DateTime?   @map("last_login_at") @db.Timestamptz(3)
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 
   role      AdminRole         @relation(fields: [roleId], references: [id])
-  keys      AdminKey[]
   requested RecoveryRequest[] @relation("requested")
   confirmed RecoveryRequest[] @relation("confirmed")
 
   @@map("admins")
-}
-
-/// WebAuthn credentials: hardware security keys or passkeys.
-model AdminKey {
-  /// Credential id, base64url.
-  id         String    @id
-  adminId    String    @map("admin_id") @db.Uuid
-  publicKey  Bytes     @map("public_key")
-  counter    BigInt    @default(0)
-  transports String[]
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(3)
-
-  admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
-
-  @@index([adminId])
-  @@map("admin_keys")
 }
 
 /// People an admin invited who haven't created their account yet.

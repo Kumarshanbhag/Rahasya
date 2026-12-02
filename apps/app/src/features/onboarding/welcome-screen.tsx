@@ -5,7 +5,7 @@ import { Text, View } from 'react-native';
 /** The first screen on a device with no account: what Rahasya is, and the two ways in. */
 export function WelcomeScreen() {
   return (
-    <Screen narrow>
+    <Screen>
       <View className="flex-1 items-center justify-center gap-4">
         <GlassOrb />
         <Text accessibilityRole="header" className="font-heading text-display text-foreground">

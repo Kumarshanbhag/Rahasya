@@ -39,7 +39,7 @@ export function SignUpScreen() {
   }
 
   return (
-    <Screen scroll narrow>
+    <Screen>
       <View className="gap-6">
         <View className="gap-2">
           <Text accessibilityRole="header" className="font-heading text-page text-foreground">
@@ -50,17 +50,33 @@ export function SignUpScreen() {
           </Text>
         </View>
 
-        <TextField label="Email" value={email} onChangeText={setEmail} error={errors.email} keyboardType="email-address" autoComplete="email" textContentType="emailAddress" />
+        <TextField
+          label="Email"
+          value={email}
+          onChangeText={setEmail}
+          error={errors.email}
+          keyboardType="email-address"
+          autoComplete="email"
+          textContentType="emailAddress"
+        />
         <View className="gap-3">
-          <TextField label="Master password" value={password} onChangeText={setPassword} error={errors.password} secret autoComplete="new-password" textContentType="newPassword" />
+          <TextField
+            label="Master password"
+            value={password}
+            onChangeText={setPassword}
+            error={errors.password}
+            secret
+            autoComplete="new-password"
+            textContentType="newPassword"
+          />
           {password.length > 0 && <StrengthMeter score={strength.score} />}
         </View>
         <TextField label="Confirm master password" value={confirm} onChangeText={setConfirm} error={errors.confirm} secret autoComplete="new-password" />
 
         <View className="rounded-card border border-warning bg-soft p-4">
           <Text className="font-body text-label text-foreground">
-            No one can reset your master password, not even Rahasya. If you forget it, your vault can't be opened unless your
-            organisation has set up emergency recovery.
+            No one can reset your master password, not even Rahasya. If you forget it, your vault can't be opened unless your organisation has set up emergency
+            recovery.
           </Text>
         </View>
 

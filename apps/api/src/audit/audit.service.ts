@@ -41,7 +41,20 @@ function csvCell(value: unknown) {
 }
 
 function digest(prevHash: string, r: Hashed) {
-  const fields = [r.at.toISOString(), r.actorType, r.actorId, r.actorLabel, r.action, r.category, r.targetId, r.targetLabel, r.reason, r.device, r.ip, r.result];
+  const fields = [
+    r.at.toISOString(),
+    r.actorType,
+    r.actorId,
+    r.actorLabel,
+    r.action,
+    r.category,
+    r.targetId,
+    r.targetLabel,
+    r.reason,
+    r.device,
+    r.ip,
+    r.result,
+  ];
   return createHash('sha256').update(prevHash).update(JSON.stringify(fields)).digest('hex');
 }
 
@@ -100,7 +113,20 @@ export class AuditService {
     // ponytail: builds the whole file in memory; stream it once logs reach hundreds of thousands of rows.
     const rows = await this.prisma.auditLog.findMany({ where: this.where({ ...q, before: undefined }), orderBy: { id: 'asc' } });
     const header = ['id', 'time', 'category', 'who', 'action', 'target', 'reason', 'device', 'ip', 'result', 'prev_hash', 'hash'];
-    const lines = rows.map((r) => [r.id, r.at.toISOString(), r.category, r.actorLabel, r.action, r.targetLabel, r.reason, r.device, r.ip, r.result, r.prevHash, r.hash]);
+    const lines = rows.map((r) => [
+      r.id,
+      r.at.toISOString(),
+      r.category,
+      r.actorLabel,
+      r.action,
+      r.targetLabel,
+      r.reason,
+      r.device,
+      r.ip,
+      r.result,
+      r.prevHash,
+      r.hash,
+    ]);
     return [header, ...lines].map((line) => line.map(csvCell).join(',')).join('\r\n');
   }
 

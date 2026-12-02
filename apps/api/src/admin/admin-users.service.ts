@@ -97,12 +97,22 @@ export class AdminUsersService {
     );
   }
 
-  private onUser(admin: AdminContext, meta: RequestMeta, userId: string, action: string, reason: string, change: (tx: Prisma.TransactionClient) => Promise<unknown>) {
+  private onUser(
+    admin: AdminContext,
+    meta: RequestMeta,
+    userId: string,
+    action: string,
+    reason: string,
+    change: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const user = await tx.user.findUnique({ where: { id: userId }, select: { email: true } });
       if (!user) throw new NotFoundException('User not found');
       await change(tx);
-      await this.audit.record({ actor: adminActor(admin), action, category: 'admin', target: { id: userId, label: user.email }, reason, ...meta, result: 'success' }, tx);
+      await this.audit.record(
+        { actor: adminActor(admin), action, category: 'admin', target: { id: userId, label: user.email }, reason, ...meta, result: 'success' },
+        tx,
+      );
       // TODO: email the user about any admin action on their account once a mail provider is chosen.
     });
   }
@@ -112,7 +122,10 @@ export class AdminUsersService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const invite = await tx.userInvite.create({ data: { email, invitedById: admin.id } });
-        await this.audit.record({ actor: adminActor(admin), action: 'user.invite', category: 'admin', target: { id: invite.id, label: email }, ...meta, result: 'sent' }, tx);
+        await this.audit.record(
+          { actor: adminActor(admin), action: 'user.invite', category: 'admin', target: { id: invite.id, label: email }, ...meta, result: 'sent' },
+          tx,
+        );
         // TODO: send the invite email once a mail provider is chosen; until then the admin shares the sign-up link.
         return { id: invite.id, email };
       });

@@ -196,7 +196,9 @@ describe('Groups and labels', () => {
     const before = await sync();
     expect(before.items[0].labelIds).toEqual([label.id]);
 
-    expect((await api().get('/vault/labels').set('Authorization', me.bearer).expect(200)).body).toEqual([expect.objectContaining({ id: label.id, nameEnc: label.nameEnc })]);
+    expect((await api().get('/vault/labels').set('Authorization', me.bearer).expect(200)).body).toEqual([
+      expect.objectContaining({ id: label.id, nameEnc: label.nameEnc }),
+    ]);
     await putLabels([{ ...label, deleted: true }]).expect(200);
     expect((await api().get('/vault/labels').set('Authorization', me.bearer).expect(200)).body).toEqual([]);
     const after = await sync(before.revision);

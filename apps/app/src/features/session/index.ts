@@ -4,8 +4,6 @@ import { deviceInfo } from '@/lib/device-info';
 import { deviceStore } from './device-store';
 import { createSession } from './session';
 
-export { UnlockFailed, type SessionStatus } from './session';
-
 /** The one session for the running app. */
 export const session = createSession({ api, device: deviceStore, deviceInfo });
 

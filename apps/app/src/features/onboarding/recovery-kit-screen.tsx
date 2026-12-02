@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { Platform, Share, Text, View } from 'react-native';
 import { useSession } from '@/features/session';
 import { API_URL } from '@/lib/api';
+import { pauseAutoLock } from '@/features/session/auto-lock';
 
 const TIPS = [
   'Keep this kit somewhere safe and offline, such as printed in a drawer at home.',
@@ -26,11 +27,12 @@ export function RecoveryKitScreen() {
   function save() {
     if (Platform.OS === 'web') return window.print();
     const message = ['Rahasya recovery kit', ...details.map(([k, v]) => `${k}: ${v}`), '', ...TIPS.map((t) => `• ${t}`)].join('\n');
-    return Share.share({ title: 'Rahasya recovery kit', message });
+    // The share sheet sends the app to the background on Android; the vault mustn't lock under it.
+    return pauseAutoLock(() => Share.share({ title: 'Rahasya recovery kit', message }));
   }
 
   return (
-    <Screen scroll narrow>
+    <Screen>
       <View className="flex-1 gap-6">
         <View className="gap-2">
           <Text accessibilityRole="header" className="font-heading text-page text-foreground">

@@ -6,7 +6,7 @@
  *                                                └--> wrap key (encrypts the vault key)
  * vault key (random, made once at sign-up) encrypts every entry, group name and label.
  */
-import { BLOB_OVERHEAD, CRYPTO } from '@rahasya/config';
+import { BLOB_OVERHEAD, CRYPTO, RECOVERY_FINGERPRINT_BYTES } from '@rahasya/config';
 import * as sodium from 'react-native-libsodium';
 
 // The web build needs the larger libsodium build for Argon2id; on Android this is a no-op.
@@ -75,12 +75,20 @@ export const openJson = <T>(key: Uint8Array, blob: Uint8Array) => JSON.parse(new
 
 /** Sign-up: a new random vault key, wrapped under the master password, plus what the server needs to verify it. */
 export function createAccountKeys(password: string, kdfParams: KdfParams = { ...CRYPTO.argon2 }) {
+  const vaultKey = sodium.randombytes_buf(CRYPTO.keyBytes);
+  return { ...rewrapVaultKey(password, vaultKey, kdfParams), vaultKey };
+}
+
+/**
+ * Changing the master password: the same vault key, wrapped under the new password with a fresh salt. Entries are
+ * encrypted with the vault key, so none of them need re-encrypting.
+ */
+export function rewrapVaultKey(password: string, vaultKey: Uint8Array, kdfParams: KdfParams) {
   const kdfSalt = sodium.randombytes_buf(CRYPTO.saltBytes);
   const { authKey, wrapKey } = deriveKeys(password, kdfSalt, kdfParams);
-  const vaultKey = sodium.randombytes_buf(CRYPTO.keyBytes);
   const wrappedVaultKey = seal(wrapKey, vaultKey);
   wipe(wrapKey);
-  return { authKey, kdfSalt, kdfParams, wrappedVaultKey, vaultKey };
+  return { authKey, kdfSalt, kdfParams, wrappedVaultKey };
 }
 
 /** Unlock and sign-in: re-derives the keys from the master password and opens the wrapped vault key. */
@@ -98,6 +106,31 @@ export function unlockVault(password: string, account: { kdfSalt: Uint8Array; kd
 
 /** Emergency recovery opt-in: a copy of the vault key only the organisation's offline key can open. */
 export const sealForRecovery = (vaultKey: Uint8Array, organisationPublicKey: Uint8Array) => sodium.crypto_box_seal(vaultKey, organisationPublicKey);
+
+/**
+ * A short code for the organisation's public recovery key, such as "3F9A-0C2E-77B1-D405-9E6A". The organisation
+ * hands it out by its own means; a user compares it before opting in, so a server that swaps in another key is
+ * caught.
+ */
+export function recoveryKeyFingerprint(organisationPublicKey: Uint8Array) {
+  const hex = sodium.to_hex(sodium.crypto_generichash(RECOVERY_FINGERPRINT_BYTES, organisationPublicKey, null)).toUpperCase();
+  return hex.match(/.{4}/g)!.join('-');
+}
+
+/** The organisation's emergency recovery key pair. Made on an offline computer; only the public half goes to the server. */
+export const createRecoveryKeys = () => sodium.crypto_box_keypair();
+
+/**
+ * Recovery, on the admin's computer: opens a sealed vault key with the organisation's offline private key. The
+ * public half is worked out from it, so the admin only has to load the one key.
+ */
+export function openRecoveryKey(sealed: Uint8Array, organisationPrivateKey: Uint8Array) {
+  try {
+    return sodium.crypto_box_seal_open(sealed, sodium.crypto_scalarmult_base(organisationPrivateKey), organisationPrivateKey);
+  } catch {
+    throw new Error('This isn’t the key this vault was sealed to');
+  }
+}
 
 /** A random v4 UUID, for ids the device chooses (new entries, groups, labels) so they can be created offline. */
 export function randomId() {

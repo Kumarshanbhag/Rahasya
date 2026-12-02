@@ -1,6 +1,9 @@
 import { CLIPBOARD_CLEAR_MS } from '@rahasya/config';
 import * as Clipboard from 'expo-clipboard';
+import { showCopied } from '@rahasya/motion';
 import { copySecret } from '../clipboard';
+
+jest.mock('@rahasya/motion', () => ({ showCopied: jest.fn() }));
 
 jest.mock('expo-clipboard', () => {
   let text = '';
@@ -27,4 +30,9 @@ it('leaves the clipboard alone if the person has copied something else since', a
   await Clipboard.setStringAsync('a recipe link');
   await jest.advanceTimersByTimeAsync(CLIPBOARD_CLEAR_MS);
   expect(await Clipboard.getStringAsync()).toBe('a recipe link');
+});
+
+it('shows the copy pill, which counts down the same 30 seconds', async () => {
+  await copySecret('Qv7#mR2!tL9x');
+  expect(showCopied).toHaveBeenCalledTimes(1);
 });

@@ -1,37 +1,17 @@
-import { ADMIN_PERMISSIONS, MASTER_PASSWORD, SEALED_KEY_BYTES } from '@rahasya/config';
-import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
+import { ADMIN_PERMISSIONS, SEALED_KEY_BYTES } from '@rahasya/config';
 import { Transform } from 'class-transformer';
-import { ArrayUnique, IsArray, IsEmail, IsIn, IsObject, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
+import { ArrayUnique, IsArray, IsEmail, IsIn, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
 import { IsBytes } from '../common/bytes';
 
 const normalizeEmail = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value);
 
-export class AdminEmailDto {
+class AdminEmailDto {
   @Transform(normalizeEmail) @IsEmail() @MaxLength(254) email!: string;
 }
 
-/** Admin sign-in, first step: email and password. The security key is the second step. */
-export class AdminSignInDto extends AdminEmailDto {
-  @IsString() @Length(1, 256) password!: string;
-}
-
-/** A security-key answer to a challenge the API issued (sign-in or step-up). */
-export class AssertionDto {
-  @IsUUID('all') challengeId!: string;
-  // The WebAuthn library validates the structure itself.
-  @IsObject() response!: AuthenticationResponseJSON;
-}
-
-export class InviteTokenDto {
-  /** 32 random bytes, base64url. */
-  @IsString() @Length(43, 43) token!: string;
-}
-
-/** Accepting an admin invite: set a password and register the first security key. */
-export class AcceptInviteDto extends InviteTokenDto {
-  @IsString() @Length(MASTER_PASSWORD.minLength, 256) password!: string;
-  @IsUUID('all') challengeId!: string;
-  @IsObject() response!: RegistrationResponseJSON;
+/** A Google ID token from Sign in with Google: to sign in, and again to confirm a privileged action. */
+export class GoogleTokenDto {
+  @IsString() @Length(20, 4096) idToken!: string;
 }
 
 /** Every action on someone else's account carries a typed reason for the audit log. */
@@ -61,7 +41,7 @@ export class UpdateRoleDto {
   @IsOptional() @IsArray() @ArrayUnique() @IsIn(ADMIN_PERMISSIONS, { each: true }) permissions?: string[];
 }
 
-export class HandoverDto extends AssertionDto {
+export class HandoverDto extends GoogleTokenDto {
   @IsUUID('all') adminId!: string;
 }
 

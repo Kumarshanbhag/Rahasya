@@ -1,3 +1,4 @@
+import { TRASH_RETENTION_MS } from '@rahasya/config';
 import { isHidden } from './entry';
 import type { Entry } from './vault-store';
 
@@ -24,10 +25,38 @@ function searchable(entry: Entry) {
   return [entry.data.name, ...visible].join('\n').toLowerCase();
 }
 
-/** The entries the home list shows: not in Trash, matching the search, in the chosen order. */
-export function visibleEntries(entries: Record<string, Entry>, { search, sort }: { search: string; sort: SortOrder }) {
+type ListFilter = {
+  search: string;
+  sort: SortOrder;
+  /** A chosen group with its subgroups; entries elsewhere are left out. */
+  within?: Set<string>;
+  /** Chosen labels; an entry with any of them is shown. */
+  labelIds?: string[];
+};
+
+/** The entries the home list shows: not in Trash, in the chosen group, with a chosen label, matching the search, in order. */
+export function visibleEntries(entries: Record<string, Entry>, { search, sort, within, labelIds = [] }: ListFilter) {
   const query = search.trim().toLowerCase();
   return Object.values(entries)
-    .filter((e) => !e.deletedAt && (!query || searchable(e).includes(query)))
+    .filter(
+      (e) =>
+        !e.deletedAt &&
+        (!within || (e.groupId !== null && within.has(e.groupId))) &&
+        (!labelIds.length || e.labelIds.some((l) => labelIds.includes(l))) &&
+        (!query || searchable(e).includes(query)),
+    )
     .sort(compare[sort]);
+}
+
+/** Entries in Trash, the most recently deleted first. */
+export function trashedEntries(entries: Record<string, Entry>) {
+  return Object.values(entries)
+    .filter((e) => e.deletedAt)
+    .sort((a, b) => b.deletedAt!.localeCompare(a.deletedAt!));
+}
+
+/** Whole days until an entry in Trash is deleted forever (the server does it after 30 days), rounded up. */
+export function daysLeft(deletedAt: string, now: Date) {
+  const remaining = new Date(deletedAt).getTime() + TRASH_RETENTION_MS - now.getTime();
+  return Math.max(0, Math.ceil(remaining / (24 * 60 * 60 * 1000)));
 }

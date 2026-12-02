@@ -23,13 +23,16 @@ export function Button({ title, onPress, variant = 'primary', disabled = false, 
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled, busy: loading }}
+      aria-disabled={disabled}
+      aria-busy={loading}
       disabled={inactive}
       onPress={onPress}
       className={`min-h-14 overflow-hidden rounded-full ${variant === 'secondary' ? 'border border-surface-edge bg-soft' : ''} ${inactive ? 'opacity-50' : ''}`}
       style={({ pressed }) => pressed && styles.pressed}
     >
-      {variant === 'primary' && <LinearGradient colors={stops(theme.color.accentGradient)} {...gradientPoints(theme.color.accentAngle)} style={StyleSheet.absoluteFill} />}
+      {variant === 'primary' && (
+        <LinearGradient colors={stops(theme.color.accentGradient)} {...gradientPoints(theme.color.accentAngle)} style={StyleSheet.absoluteFill} />
+      )}
       <View className="min-h-14 flex-row items-center justify-center px-6">
         {loading ? (
           <ActivityIndicator color={variant === 'primary' ? theme.color.onAccent : theme.color.accent} />

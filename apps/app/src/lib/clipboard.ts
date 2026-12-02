@@ -1,4 +1,5 @@
 import { CLIPBOARD_CLEAR_MS } from '@rahasya/config';
+import { showCopied } from '@rahasya/motion';
 import * as Clipboard from 'expo-clipboard';
 import { Platform } from 'react-native';
 
@@ -9,6 +10,8 @@ import { Platform } from 'react-native';
  */
 export async function copySecret(value: string) {
   await Clipboard.setStringAsync(value);
+  // The pill at the top counts down the same 30 s, then says the clipboard was cleared.
+  showCopied();
   setTimeout(async () => {
     // Reading the clipboard on the web asks the user for permission, so there it is cleared unconditionally.
     if (Platform.OS === 'web' || (await Clipboard.getStringAsync()) === value) await Clipboard.setStringAsync('');

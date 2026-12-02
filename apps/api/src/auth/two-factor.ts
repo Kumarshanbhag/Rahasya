@@ -56,7 +56,7 @@ export function seal(plain: Uint8Array): Uint8Array<ArrayBuffer> {
 
 export function unseal(sealed: Uint8Array): Buffer {
   const data = Buffer.from(sealed);
-  const decipher = createDecipheriv('aes-256-gcm', dataKey(), data.subarray(0, 12));
+  const decipher = createDecipheriv('aes-256-gcm', dataKey(), data.subarray(0, 12), { authTagLength: 16 });
   decipher.setAuthTag(data.subarray(data.length - 16));
   return Buffer.concat([decipher.update(data.subarray(12, data.length - 16)), decipher.final()]);
 }

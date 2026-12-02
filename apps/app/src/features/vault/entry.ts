@@ -4,7 +4,7 @@ import { PASSWORD_HISTORY_MAX } from '@rahasya/config';
 export type FieldKind = 'text' | 'secret' | 'pin' | 'link' | 'email' | 'totp' | 'note' | 'date';
 export type Field = { id: string; label: string; kind: FieldKind; value: string };
 export type Template = 'login' | 'bank' | 'card' | 'wifi' | 'note';
-export type PastValue = { fieldId: string; label: string; value: string; changedAt: string };
+type PastValue = { fieldId: string; label: string; value: string; changedAt: string };
 
 /** One vault entry as the user sees it. It only ever leaves the device encrypted, as a whole. */
 export type EntryData = {
@@ -22,14 +22,45 @@ export const isHidden = (kind: FieldKind) => HIDDEN.includes(kind);
 
 /** The starting fields for each kind of entry; people can add more and remove the optional ones. */
 export const TEMPLATES: Record<Template, { label: string; nameLabel: string; fields: [string, FieldKind][] }> = {
-  login: { label: 'Login', nameLabel: 'Name', fields: [['Username', 'text'], ['Password', 'secret'], ['Website', 'link']] },
+  login: {
+    label: 'Login',
+    nameLabel: 'Name',
+    fields: [
+      ['Username', 'text'],
+      ['Password', 'secret'],
+      ['Website', 'link'],
+    ],
+  },
   bank: {
     label: 'Bank',
     nameLabel: 'Bank',
-    fields: [['Customer ID', 'text'], ['Account number', 'text'], ['Net-banking username', 'text'], ['Password', 'secret'], ['Transaction PIN', 'pin']],
+    fields: [
+      ['Customer ID', 'text'],
+      ['Account number', 'text'],
+      ['Net-banking username', 'text'],
+      ['Password', 'secret'],
+      ['Transaction PIN', 'pin'],
+    ],
   },
-  card: { label: 'Card', nameLabel: 'Name', fields: [['Cardholder', 'text'], ['Card number', 'secret'], ['Expiry', 'text'], ['CVV', 'pin'], ['PIN', 'pin']] },
-  wifi: { label: 'Wi-Fi', nameLabel: 'Network', fields: [['Password', 'secret'], ['Security type', 'text']] },
+  card: {
+    label: 'Card',
+    nameLabel: 'Name',
+    fields: [
+      ['Cardholder', 'text'],
+      ['Card number', 'secret'],
+      ['Expiry', 'text'],
+      ['CVV', 'pin'],
+      ['PIN', 'pin'],
+    ],
+  },
+  wifi: {
+    label: 'Wi-Fi',
+    nameLabel: 'Network',
+    fields: [
+      ['Password', 'secret'],
+      ['Security type', 'text'],
+    ],
+  },
   note: { label: 'Secure note', nameLabel: 'Title', fields: [] },
 };
 

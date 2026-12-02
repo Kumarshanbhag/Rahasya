@@ -1,6 +1,6 @@
 import { ApiError, type ApiClient, type Device, type KdfParams } from '@rahasya/api-client';
 import { CRYPTO, LOCKOUT } from '@rahasya/config';
-import { createAccountKeys, deriveKeys, fromBase64, open, ready, toBase64, unlockVault, wipe, WrongPasswordError } from '@rahasya/crypto';
+import { createAccountKeys, deriveKeys, fromBase64, open, ready, rewrapVaultKey, toBase64, unlockVault, wipe, WrongPasswordError } from '@rahasya/crypto';
 import { createStore } from 'zustand/vanilla';
 import type { DeviceStore, SavedAccount } from './device-store.types';
 import { UnlockFailed } from './unlock-failed';
@@ -25,6 +25,11 @@ type SessionState = {
   unlock(password: string): Promise<void>;
   lock(): void;
   signOut(): Promise<void>;
+  /**
+   * Changes the master password while the vault is open. The current password is checked here first; only the
+   * vault key's wrapping changes, and the server signs out every other device. Throws "Incorrect master password".
+   */
+  changeMasterPassword(current: string, next: string): Promise<void>;
   /**
    * Runs an API call with the access token. An expired token is refreshed once and the call retried; if the
    * refresh is refused, this device was signed out elsewhere and the session signs out here too.
@@ -96,7 +101,19 @@ export function createSession({ api, device, deviceInfo, kdfParams = { ...CRYPTO
         });
         wipe(keys.authKey);
         const { accessToken, refreshToken, userId, deviceId } = session;
-        await finishSignIn(email, { userId, deviceId, accessToken, refreshToken, kdfSalt: toBase64(keys.kdfSalt), kdfParams: keys.kdfParams, wrappedVaultKey: toBase64(keys.wrappedVaultKey) }, keys.vaultKey);
+        await finishSignIn(
+          email,
+          {
+            userId,
+            deviceId,
+            accessToken,
+            refreshToken,
+            kdfSalt: toBase64(keys.kdfSalt),
+            kdfParams: keys.kdfParams,
+            wrappedVaultKey: toBase64(keys.wrappedVaultKey),
+          },
+          keys.vaultKey,
+        );
       },
 
       async signIn(rawEmail, password, totpCode) {
@@ -108,7 +125,11 @@ export function createSession({ api, device, deviceInfo, kdfParams = { ...CRYPTO
           const session = await api.login({ email, authKey: toBase64(authKey), ...(totpCode && { totpCode }), device: { ...deviceInfo, id: saved?.deviceId } });
           const vaultKey = open(wrapKey, fromBase64(session.wrappedVaultKey));
           const { accessToken, refreshToken, userId, deviceId } = session;
-          await finishSignIn(email, { userId, deviceId, accessToken, refreshToken, kdfSalt, kdfParams: params, wrappedVaultKey: session.wrappedVaultKey }, vaultKey);
+          await finishSignIn(
+            email,
+            { userId, deviceId, accessToken, refreshToken, kdfSalt, kdfParams: params, wrappedVaultKey: session.wrappedVaultKey },
+            vaultKey,
+          );
         } finally {
           wipe(authKey, wrapKey);
         }
@@ -119,7 +140,11 @@ export function createSession({ api, device, deviceInfo, kdfParams = { ...CRYPTO
         if (now() < waitUntil) throw new UnlockFailed(0, waitUntil - now());
         await nextFrame();
         try {
-          const { authKey, vaultKey } = unlockVault(password, { kdfSalt: fromBase64(saved.kdfSalt), kdfParams: saved.kdfParams, wrappedVaultKey: fromBase64(saved.wrappedVaultKey) });
+          const { authKey, vaultKey } = unlockVault(password, {
+            kdfSalt: fromBase64(saved.kdfSalt),
+            kdfParams: saved.kdfParams,
+            wrappedVaultKey: fromBase64(saved.wrappedVaultKey),
+          });
           wipe(authKey);
           failedUnlocks = 0;
           set({ status: 'unlocked', vaultKey });
@@ -146,6 +171,38 @@ export function createSession({ api, device, deviceInfo, kdfParams = { ...CRYPTO
         await device.forget();
         saved = null;
         set({ status: 'signed-out', email: undefined });
+      },
+
+      async changeMasterPassword(current, next) {
+        if (!saved) throw new Error('No account on this device');
+        const account = saved;
+        await nextFrame();
+        let proof: ReturnType<typeof unlockVault>;
+        try {
+          proof = unlockVault(current, {
+            kdfSalt: fromBase64(account.kdfSalt),
+            kdfParams: account.kdfParams,
+            wrappedVaultKey: fromBase64(account.wrappedVaultKey),
+          });
+        } catch (e) {
+          if (e instanceof WrongPasswordError) throw new Error('Incorrect master password', { cause: e });
+          throw e;
+        }
+        const changed = rewrapVaultKey(next, proof.vaultKey, kdfParams);
+        try {
+          const body = {
+            currentAuthKey: toBase64(proof.authKey),
+            authKey: toBase64(changed.authKey),
+            kdfSalt: toBase64(changed.kdfSalt),
+            kdfParams: changed.kdfParams,
+            wrappedVaultKey: toBase64(changed.wrappedVaultKey),
+          };
+          await get().authorized((token) => api.rotateKey(token, body));
+          saved = { ...(saved ?? account), kdfSalt: body.kdfSalt, kdfParams: body.kdfParams, wrappedVaultKey: body.wrappedVaultKey };
+          await device.save(saved);
+        } finally {
+          wipe(proof.authKey, proof.vaultKey, changed.authKey);
+        }
       },
 
       async authorized(call) {
