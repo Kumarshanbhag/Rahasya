@@ -7,17 +7,19 @@ import { playFactor } from './timing';
 const curve = ([x1, y1, x2, y2]: readonly number[]) => Easing.bezierFn(x1!, y1!, x2!, y2!);
 
 /** The spec's three curves, callable inside animation worklets. */
-export const EASE = { out: curve(MOTION.easing.out), inOut: curve(MOTION.easing.inOut), spring: curve(MOTION.easing.spring), linear: (x: number) => x };
+export const EASE = { out: curve(MOTION.easing.out), inOut: curve(MOTION.easing.inOut), spring: curve(MOTION.easing.spring), linear: Easing.linear };
 
 /**
  * How far through one stretch of an animation the clock is: 0 before `from`, 1 after `to`, eased in between.
  * Runs on the animation thread.
  */
-export function seg(t: number, from: number, to: number, ease: (x: number) => number = EASE.out) {
+export function seg(t: number, from: number, to: number, ease?: (x: number) => number) {
   'worklet';
   if (t <= from) return 0;
   if (t >= to) return 1;
-  return ease((t - from) / (to - from));
+  // The default is chosen here, not as a default argument: values a worklet only uses in its arguments' defaults
+  // aren't copied to the animation thread, so EASE would be missing there in a release build (the app crashed).
+  return (ease ?? EASE.out)((t - from) / (to - from));
 }
 
 // Plays per animation in this app session; after MOTION.quickAfterPlays each one runs quicker.
