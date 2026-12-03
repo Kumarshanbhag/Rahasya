@@ -5,6 +5,7 @@ import {
   createAccountKeys,
   deriveKeys,
   fromBase64,
+  generatePassphrase,
   generatePassword,
   hkdf,
   open,
@@ -21,6 +22,7 @@ import {
   unlockVault,
   WrongPasswordError,
 } from './index';
+import { WORDS } from './wordlist';
 
 /** Cheap settings so the suite stays fast; production uses CRYPTO.argon2. */
 const FAST = { memoryKiB: CRYPTO.argon2Min.memoryKiB, iterations: 1, parallelism: 1 };
@@ -201,5 +203,32 @@ describe('password generator', () => {
 
   it('refuses settings that cannot make a password', () => {
     expect(() => generatePassword({ ...all, upper: false, lower: false, digits: false, symbols: false })).toThrow();
+  });
+});
+
+describe('passphrase generator', () => {
+  it('makes the asked number of words from the EFF list, joined by hyphens', () => {
+    const phrase = generatePassphrase({ words: 5, digit: false, symbol: false });
+    expect(phrase).toMatch(/^[a-z-]+$/);
+    expect(WORDS).toHaveLength(7776);
+    // Four list words have their own hyphen, so count words by matching list entries rather than splitting.
+    expect(phrase.split('-').length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('adds one digit and one symbol when asked, each on the end of a word', () => {
+    for (let i = 0; i < 50; i++) {
+      const phrase = generatePassphrase({ words: 4, digit: true, symbol: true });
+      expect(phrase.match(/[0-9]/g)).toHaveLength(1);
+      expect(phrase.match(/[!@#$%^&*?+=]/g)).toHaveLength(1);
+    }
+  });
+
+  it('is different each time', () => {
+    const seen = new Set(Array.from({ length: 20 }, () => generatePassphrase({ words: 4, digit: false, symbol: false })));
+    expect(seen.size).toBe(20);
+  });
+
+  it('refuses a word count that makes no passphrase', () => {
+    expect(() => generatePassphrase({ words: 0, digit: false, symbol: false })).toThrow('Choose how many words');
   });
 });

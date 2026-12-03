@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import { decorative } from '../decorative';
@@ -57,7 +57,11 @@ type Props = {
   layout?: Layout;
 };
 
-/** A full page: themed background, aurora lights and safe-area padding. */
+/**
+ * A full page: themed background, aurora lights and safe-area padding. The page makes room for the keyboard, so the
+ * field being typed in and the buttons under it can always be scrolled into view: Android doesn't shrink the window
+ * for the keyboard in an app drawn edge to edge, as Expo apps are.
+ */
 export function Screen({ children, layout = 'centred' }: Props) {
   const insets = useSafeAreaInsets();
   const body = (
@@ -68,13 +72,17 @@ export function Screen({ children, layout = 'centred' }: Props) {
   return (
     <View className="flex-1 bg-background">
       <Aurora />
-      {layout === 'list' ? (
-        body
-      ) : (
-        <ScrollView contentContainerClassName="grow" keyboardShouldPersistTaps="handled">
-          {body}
-        </ScrollView>
-      )}
+      <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+        {layout === 'list' ? (
+          body
+        ) : (
+          <ScrollView contentContainerClassName="grow" keyboardShouldPersistTaps="handled">
+            {body}
+          </ScrollView>
+        )}
+      </KeyboardAvoidingView>
     </View>
   );
 }
+
+const styles = StyleSheet.create({ fill: { flex: 1 } });

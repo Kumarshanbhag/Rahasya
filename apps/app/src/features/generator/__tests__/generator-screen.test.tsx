@@ -5,7 +5,8 @@ import { copySecret } from '@/lib/clipboard';
 import { GeneratorScreen } from '../generator-screen';
 
 const mockGenerate = jest.fn();
-jest.mock('@rahasya/crypto', () => ({ generatePassword: (o: object) => mockGenerate(o) }));
+const mockPhrase = jest.fn();
+jest.mock('@rahasya/crypto', () => ({ generatePassword: (o: object) => mockGenerate(o), generatePassphrase: (o: object) => mockPhrase(o) }));
 jest.mock('@/lib/clipboard', () => ({ copySecret: jest.fn() }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true } }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
@@ -17,6 +18,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   n = 0;
   mockGenerate.mockImplementation(() => `Kx9#vT2!mQ7$wR4&z${n++}`);
+  mockPhrase.mockImplementation(() => `orbit-candle-mango-thunder-lilac${n++}`);
 });
 
 it('shows a strong password straight away: 18 characters, every kind, look-alikes allowed', async () => {
@@ -57,4 +59,26 @@ it('copies the password, or takes it into a new login', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Use password' }));
   expect(take('generated')).toEqual({ password: 'Kx9#vT2!mQ7$wR4&z0' });
   expect(router.push).toHaveBeenCalledWith('/entry/new');
+});
+
+it('makes a passphrase of 5 words, then as many words as chosen, with a number and special character on request', async () => {
+  await render(<GeneratorScreen />);
+  await fireEvent.press(screen.getByRole('radio', { name: 'Passphrase' }));
+  expect(mockPhrase).toHaveBeenLastCalledWith({ words: 5, digit: false, symbol: false });
+  expect(screen.getByLabelText('Generated password')).toHaveTextContent(/^orbit-candle-mango-thunder-lilac/);
+  expect(screen.queryByText('Length')).toBeNull();
+
+  await fireEvent.press(screen.getByRole('radio', { name: '7' }));
+  expect(mockPhrase).toHaveBeenLastCalledWith({ words: 7, digit: false, symbol: false });
+  await fireEvent(screen.getByLabelText('Add a number'), 'valueChange', true);
+  await fireEvent(screen.getByLabelText('Add a special character'), 'valueChange', true);
+  expect(mockPhrase).toHaveBeenLastCalledWith({ words: 7, digit: true, symbol: true });
+});
+
+it('switching back to Password makes a password again', async () => {
+  await render(<GeneratorScreen />);
+  await fireEvent.press(screen.getByRole('radio', { name: 'Passphrase' }));
+  await fireEvent.press(screen.getByRole('radio', { name: 'Password' }));
+  expect(screen.getByText('Length')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Generated password')).toHaveTextContent(/^Kx9#/);
 });

@@ -44,23 +44,23 @@ describe('EntryRow', () => {
     expect(onPress).toHaveBeenCalled();
   });
 
-  it('copies the password from the list without opening the entry', async () => {
+  it('copies the entry from the list without opening it', async () => {
     const onPress = jest.fn();
     const onCopy = jest.fn();
     await inTheme(<EntryRow name="Netflix" onPress={onPress} onCopy={onCopy} />);
-    await fireEvent.press(screen.getByRole('button', { name: 'Copy password for Netflix' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Copy all details of Netflix' }));
     expect(onCopy).toHaveBeenCalled();
     expect(onPress).not.toHaveBeenCalled();
   });
 
-  it('has no copy button when the entry has no password', async () => {
+  it('has no copy button when the entry has nothing to copy', async () => {
     await inTheme(<EntryRow name="Home Wi-Fi notes" onPress={jest.fn()} />);
-    expect(screen.queryByRole('button', { name: /Copy password/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Copy all details/ })).toBeNull();
   });
 
   it('confirms a copy from the list', async () => {
     await inTheme(<EntryRow name="Netflix" onPress={jest.fn()} onCopy={jest.fn()} />);
-    await fireEvent.press(screen.getByRole('button', { name: 'Copy password for Netflix' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Copy all details of Netflix' }));
     expect(screen.getByRole('button', { name: 'Copied' })).toBeOnTheScreen();
   });
 

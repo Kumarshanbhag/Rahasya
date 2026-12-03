@@ -98,6 +98,10 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.e
 
 export function createSession({ device, biometrics, bootTime = () => null, kdfParams = { ...CRYPTO.argon2 }, now = Date.now }: Deps) {
   let saved: SavedVault | null = null;
+  // A fingerprint attempt or change already running: a repeat tap, or the unlock screen's own prompt meeting a tap
+  // on "Use fingerprint", joins it instead of opening a second prompt.
+  let fingerprintUnlock: Promise<FingerprintResult> | null = null;
+  let fingerprintChange: Promise<void> | null = null;
 
   return createStore<SessionState>()((set, get) => {
     function fingerprintState(v: SavedVault): FingerprintState {
@@ -217,26 +221,29 @@ export function createSession({ device, biometrics, bootTime = () => null, kdfPa
         }
       },
 
-      async unlockWithFingerprint() {
-        const v = record();
-        if (fingerprintState(v) !== 'ready') return 'password';
-        const released = await biometrics.release();
-        if (released instanceof Uint8Array && opensCheck(released, v.keyCheck)) {
-          await keep({ ...v, failedFingerprints: 0 });
-          set({ status: 'unlocked', vaultKey: released });
-          return 'unlocked';
-        }
-        if (released === 'cancelled') return 'cancelled';
-        if (released === 'failed') {
-          await keep({ ...v, failedFingerprints: v.failedFingerprints + 1 });
-          return get().fingerprint === 'ready' ? 'failed' : 'password';
-        }
-        // The fingerprints on the phone changed, so Android destroyed the key: the master password is needed, and
-        // fingerprint unlock has to be turned on again.
-        if (released instanceof Uint8Array) wipe(released);
-        await biometrics.forget().catch(() => undefined);
-        await keep({ ...v, fingerprint: false });
-        return 'changed';
+      unlockWithFingerprint() {
+        fingerprintUnlock ??= (async (): Promise<FingerprintResult> => {
+          if (fingerprintState(record()) !== 'ready') return 'password';
+          const released = await biometrics.release();
+          const v = record(); // read again: the prompt may have been open a while
+          if (released instanceof Uint8Array && opensCheck(released, v.keyCheck)) {
+            await keep({ ...v, failedFingerprints: 0 });
+            set({ status: 'unlocked', vaultKey: released });
+            return 'unlocked';
+          }
+          if (released === 'cancelled') return 'cancelled';
+          if (released === 'failed') {
+            await keep({ ...v, failedFingerprints: v.failedFingerprints + 1 });
+            return get().fingerprint === 'ready' ? 'failed' : 'password';
+          }
+          // The stored key is missing or wrong (app data cleared, or left from another vault): the master password is
+          // needed, and fingerprint unlock has to be turned on again.
+          if (released instanceof Uint8Array) wipe(released);
+          await biometrics.forget().catch(() => undefined);
+          await keep({ ...record(), fingerprint: false });
+          return 'changed';
+        })().finally(() => (fingerprintUnlock = null));
+        return fingerprintUnlock;
       },
 
       lock() {
@@ -247,15 +254,17 @@ export function createSession({ device, biometrics, bootTime = () => null, kdfPa
 
       fingerprintAvailable: () => biometrics.available(),
 
-      async setFingerprint(on) {
-        const v = record();
-        if (on) {
-          await biometrics.store(openKey());
-          await keep({ ...v, fingerprint: true, failedFingerprints: 0 });
-        } else {
-          await biometrics.forget();
-          await keep({ ...v, fingerprint: false });
-        }
+      setFingerprint(on) {
+        fingerprintChange ??= (async () => {
+          if (on) {
+            await biometrics.store(openKey());
+            await keep({ ...record(), fingerprint: true, failedFingerprints: 0 });
+          } else {
+            await biometrics.forget();
+            await keep({ ...record(), fingerprint: false });
+          }
+        })().finally(() => (fingerprintChange = null));
+        return fingerprintChange;
       },
 
       async changeMasterPassword(current, next) {

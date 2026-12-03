@@ -10,6 +10,7 @@
  */
 import { BLOB_OVERHEAD, CRYPTO } from '@rahasya/config';
 import * as sodium from 'react-native-libsodium';
+import { WORDS } from './wordlist';
 
 // The web build needs the larger libsodium build for Argon2id; on Android this is a no-op.
 sodium.loadSumoVersion();
@@ -237,4 +238,21 @@ export function generatePassword(options: PasswordOptions) {
     [chars[i], chars[j]] = [chars[j]!, chars[i]!];
   }
   return chars.join('');
+}
+
+export type PassphraseOptions = { words: number; digit: boolean; symbol: boolean };
+
+// No hyphen: it separates the words.
+const PASSPHRASE_SYMBOLS = '!@#$%^&*?+=';
+
+/**
+ * A passphrase of random words from the EFF list, such as "orbit-candle-mango-thunder-lilac": easy to read and type,
+ * about 12.9 bits a word. A digit and a symbol, if asked for, go on the end of randomly chosen words.
+ */
+export function generatePassphrase(options: PassphraseOptions) {
+  if (!Number.isInteger(options.words) || options.words < 1) throw new Error('Choose how many words');
+  const words = Array.from({ length: options.words }, () => WORDS[randomBelow(WORDS.length)]!);
+  if (options.digit) words[randomBelow(words.length)] += String(randomBelow(10));
+  if (options.symbol) words[randomBelow(words.length)] += PASSPHRASE_SYMBOLS[randomBelow(PASSPHRASE_SYMBOLS.length)];
+  return words.join('-');
 }

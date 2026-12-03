@@ -23,7 +23,7 @@ type Props = {
   subtitle?: string;
   /** Opens the entry; gets where the avatar was, so the entry page can glide it into its header. */
   onPress: (avatar?: Rect) => void;
-  /** Copies the entry's password; omit when it has none. */
+  /** Copies everything in the entry; omit when it has nothing to copy. */
   onCopy?: () => void;
   /** Moves the entry to Trash: swipe on Android, a button on hover on the web, an action for screen readers. */
   onDelete?: () => void;
@@ -33,7 +33,7 @@ type Props = {
   leaving?: boolean;
 };
 
-/** One entry in the vault list: initial, name and username, with copy-password on the row itself. */
+/** One entry in the vault list: initial, name and username, with copy-everything on the row itself. */
 export function EntryRow({ name, subtitle, onPress, onCopy, onDelete, highlight, leaving = false }: Props) {
   const { color } = useTheme();
   const reduced = useReduced();
@@ -127,7 +127,7 @@ export function EntryRow({ name, subtitle, onPress, onCopy, onDelete, highlight,
             <Icon name="trash" color={color.danger} size={18} />
           </Pressable>
         )}
-        {onCopy && <CopyButton label={`Copy password for ${name}`} onCopy={onCopy} />}
+        {onCopy && <CopyButton label={`Copy all details of ${name}`} onCopy={onCopy} />}
       </View>
     </Animated.View>
   );

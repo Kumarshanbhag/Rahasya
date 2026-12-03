@@ -36,3 +36,17 @@ it('shows the copy pill, which counts down the same 30 seconds', async () => {
   await copySecret('Qv7#mR2!tL9x');
   expect(showCopied).toHaveBeenCalledTimes(1);
 });
+
+describe('on Android, with the app’s own module', () => {
+  it('hands the copy and the 30-second clear to Android, so it happens even in the background', async () => {
+    const native = jest.fn(async (_text: string) => {});
+    jest.resetModules();
+    jest.doMock('../device-guard', () => ({ copySensitive: (text: string) => native(text) }));
+    const fresh = jest.requireActual<typeof import('../clipboard')>('../clipboard');
+    const clipboard = jest.requireMock<typeof Clipboard>('expo-clipboard');
+    await fresh.copySecret('Qv7#mR2!tL9x');
+    expect(native).toHaveBeenCalledWith('Qv7#mR2!tL9x');
+    await jest.advanceTimersByTimeAsync(CLIPBOARD_CLEAR_MS);
+    expect(clipboard.setStringAsync).not.toHaveBeenCalled();
+  });
+});

@@ -4,7 +4,7 @@ import { MessageHost, Splash, ThemeSpreadHost } from '@rahasya/motion';
 import { KeyholeMark, stops, ThemeProvider, useTheme } from '@rahasya/ui';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
-import { usePreventScreenCapture } from 'expo-screen-capture';
+// import { usePreventScreenCapture } from 'expo-screen-capture';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -44,7 +44,9 @@ function Overlays({ firstLaunch }: { firstLaunch: boolean }) {
 export default function RootLayout() {
   const theme = useApplyTheme();
   // No screenshots, screen recording or recent-apps preview of any screen (Android's FLAG_SECURE).
-  usePreventScreenCapture();
+  // TODO: turned off by the owner while testing on a phone, so problems can be screenshotted. Turn back on (uncomment
+  // this and its import) before any release: it is one of the app's privacy protections.
+  // usePreventScreenCapture();
   useAutoLock();
   const [fontsReady] = useFonts(fonts);
   const sessionReady = useSession((s) => s.status) !== 'loading';

@@ -74,8 +74,22 @@ it('adds a field from the sheet, tagged New', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Add field' }));
   expect(screen.getByText('2FA code')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: 'PIN, hidden' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Add this field' }));
   expect(screen.getByText('New')).toBeOnTheScreen();
   expect(screen.getByLabelText('PIN')).toBeOnTheScreen();
+});
+
+it('names a new field anything, but not the same as one the entry has', async () => {
+  await render(<EditEntryScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Add field' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Secret, hidden' }));
+  expect(screen.getByLabelText('Field name')).toHaveDisplayValue('Secret');
+  await fireEvent.changeText(screen.getByLabelText('Field name'), 'password');
+  await fireEvent.press(screen.getByRole('button', { name: 'Add this field' }));
+  expect(screen.getByText('This entry already has a field called password')).toBeOnTheScreen();
+  await fireEvent.changeText(screen.getByLabelText('Field name'), '  Locker code ');
+  await fireEvent.press(screen.getByRole('button', { name: 'Add this field' }));
+  expect(screen.getByLabelText('Locker code')).toBeOnTheScreen();
 });
 
 it('says there is nothing to save when nothing changed', async () => {
@@ -104,6 +118,7 @@ it('saves the changes in place, keeping its group and labels, then goes back wit
   await fireEvent.press(screen.getByRole('button', { name: 'Remove Website' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Add field' }));
   await fireEvent.press(screen.getByRole('button', { name: 'PIN, hidden' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Add this field' }));
   await fireEvent.changeText(screen.getByLabelText('PIN'), '4821');
   expect(screen.getByText('3 unsaved changes')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: 'Save changes' }));

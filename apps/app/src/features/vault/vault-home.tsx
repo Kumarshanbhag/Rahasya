@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '@/features/session';
 import { useVault } from '@/features/vault';
 import { copySecret } from '@/lib/clipboard';
-import { mainSecret, subtitle } from './entry';
+import { entryAsText, subtitle } from './entry';
 import { GroupDrawer } from './group-drawer';
 import { groupPath, withSubgroups } from './groups';
 import { useLabelFilter } from './label-filter';
@@ -316,7 +316,7 @@ export function VaultHome({ groupId }: { groupId?: string }) {
               }
               ListEmptyComponent={<Text className="mt-10 text-center font-body text-body text-muted">{emptyMessage}</Text>}
               renderItem={({ item, index }) => {
-                const secret = mainSecret(item.data);
+                const details = entryAsText(item.data);
                 return (
                   <Rise delayMs={riseDelay} index={Math.min(index + 2, 8)}>
                     <EntryRow
@@ -328,7 +328,7 @@ export function VaultHome({ groupId }: { groupId?: string }) {
                         if (avatar) leave('openedFrom', { id: item.id, icon: avatar });
                         router.push(`/entry/${item.id}`);
                       }}
-                      onCopy={secret ? () => copySecret(secret.value) : undefined}
+                      onCopy={details ? () => copySecret(details) : undefined}
                       onDelete={() => deleteEntry(item.id, item.data.name)}
                     />
                   </Rise>

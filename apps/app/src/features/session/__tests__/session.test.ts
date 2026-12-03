@@ -128,6 +128,20 @@ describe('fingerprint unlock', () => {
     expect(session.getState().status).toBe('unlocked');
   });
 
+  it('a second tap while a fingerprint prompt is open joins it instead of opening another', async () => {
+    const { session, biometrics } = await withFingerprint();
+    const [first, second] = await Promise.all([session.getState().unlockWithFingerprint(), session.getState().unlockWithFingerprint()]);
+    expect([first, second]).toEqual(['unlocked', 'unlocked']);
+    expect(biometrics.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('turning fingerprint unlock on twice at once asks for the fingerprint once', async () => {
+    const { session, biometrics } = await withVault();
+    await Promise.all([session.getState().setFingerprint(true), session.getState().setFingerprint(true)]);
+    expect(biometrics.store).toHaveBeenCalledTimes(1);
+    expect(session.getState().fingerprint).toBe('ready');
+  });
+
   it('asks for the master password after the phone restarts', async () => {
     const { session, restartPhone } = await withFingerprint();
     restartPhone();

@@ -1,5 +1,5 @@
 import { PASSWORD_HISTORY_MAX } from '@rahasya/config';
-import { blankEntry, type EntryData, forSaving, isHidden, mainSecret, recordHistory, subtitle, TEMPLATES } from '../entry';
+import { blankEntry, entryAsText, type EntryData, forSaving, isHidden, mainSecret, recordHistory, subtitle, TEMPLATES } from '../entry';
 
 const shape = (e: EntryData) => e.fields.map((f) => [f.label, f.kind]);
 
@@ -101,4 +101,17 @@ describe('password history', () => {
     expect(entry.passwordHistory).toHaveLength(PASSWORD_HISTORY_MAX);
     expect(entry.passwordHistory[0]!.value).toBe(`password ${PASSWORD_HISTORY_MAX + 1}`);
   });
+});
+
+it('writes out every filled-in field with its label, the name first and notes last, for copying', () => {
+  const card = blankEntry('card');
+  card.name = 'HDFC Regalia';
+  card.fields[0]!.value = 'Priya Sharma';
+  card.fields[1]!.value = '4111 1111 1111 1111';
+  card.fields[3]!.value = '123';
+  card.notes = '  Billing on the 5th ';
+  expect(entryAsText(card)).toBe('Name: HDFC Regalia\nCardholder: Priya Sharma\nCard number: 4111 1111 1111 1111\nCVV: 123\nNotes: Billing on the 5th');
+  const empty = blankEntry('note');
+  empty.name = 'Nothing yet';
+  expect(entryAsText(empty)).toBe('');
 });

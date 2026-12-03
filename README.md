@@ -18,11 +18,11 @@ Your vault lives only on your phone, encrypted. It opens with your fingerprint o
 ## Features
 
 - 🔐 **Zero-knowledge vault:** passwords, cards, notes and custom fields are encrypted with XChaCha20-Poly1305 on the phone; storage only ever holds ciphertext.
-- 👆 **Fingerprint unlock:** the vault key sits in the Android Keystore, released only by a strong fingerprint. The master password is still asked for after a restart, once a week, and after 5 failed fingerprints.
+- 👆 **Fingerprint unlock:** Android's own fingerprint prompt opens the vault; the key waits in Android's secure storage. The master password is still asked for after a restart, once a week, and after 5 failed fingerprints.
 - 💾 **Encrypted backups:** export one sealed `.rhs` file to Google Drive, Downloads or a USB stick; it is read back and checked before it counts as saved. Restore it on a new phone, or update one phone from another's backup: the newer edit wins and older passwords go into history.
 - 🗝️ **Optional recovery key:** shown once to write down, never kept on the phone; it opens your backups if you forget the master password.
 - 🗂️ **Organised:** groups nested up to three levels, labels, favourites, search, sort, and any field added, removed or dragged into order on any kind of entry.
-- 🧰 **Everyday tools:** a password generator, a security health score (weak, reused and old passwords), copy that clears the clipboard after 30 seconds, earlier passwords kept for each entry, and a 30-day Trash with restore.
+- 🧰 **Everyday tools:** a password and passphrase generator (2 to 8 random words, with a number or special character if you want), a security health score (weak, reused and old passwords), copy that clears the clipboard after 30 seconds, earlier passwords kept for each entry, and a 30-day Trash with restore.
 - 🎨 **Themes and motion:** Daylight, Glass wallet and Holographic themes with light, dark and auto modes. All animations respect the system's reduced-motion setting.
 
 ## Screenshots
@@ -45,13 +45,13 @@ Your vault lives only on your phone, encrypted. It opens with your fingerprint o
 | Protection | What it does |
 | --- | --- |
 | No internet permission | Release builds can't reach the network at all; Android refuses it |
-| Keystore fingerprint key | A strong biometric releases the vault key; enrolling a new fingerprint destroys the key |
+| Fingerprint check | Android's prompt, strong sensors only, no PIN or pattern fallback, before the stored vault key is read |
 | Growing lockout | After 5 wrong master passwords, a 30 s wait that doubles with each further failure, kept across restarts |
 | Auto-lock | After 1 to 60 minutes untouched, and when you leave the app or the screen turns off (at once, or after 30 s) |
-| No screenshots | Screenshots, screen recording and the recent-apps preview are blocked |
+| No screenshots | Screenshots, screen recording and the recent-apps preview are blocked. **Turned off for now** while testing on a phone; must be on again before a release |
 | No Android backup | Android's cloud backup and phone-to-phone transfer are turned off; the vault leaves only as your encrypted backup file |
 | Sealed backups | Any change to a backup file is detected; files with weakened Argon2id settings are refused before anything is written |
-| Sensitive clipboard | Copied passwords clear after 30 s and, on Android 13+, never show in the clipboard preview |
+| Sensitive clipboard | Copied passwords are cleared after 30 s by Android itself, even while you're in another app, and on Android 13+ never show in the clipboard preview |
 | Quiet keyboard | Password fields, even when shown, are passwords to the keyboard, so it doesn't learn or suggest them |
 | Overlay protection | Taps are ignored while another app draws over Rahasya |
 
@@ -197,8 +197,13 @@ The PRD (version 2) and the spec are the source of truth; these are the owner's 
 | Required fields | Name, username and password on a login | Only the name; any field can be removed and any added, on every kind of entry |
 | Field suggestions | Bank entries only | Suggestions for every kind of entry, never repeating a kind of field or one the entry already has |
 | Recovery key | Shown as character groups and a QR code | Character groups only; the QR code needs a library not yet added |
-| Fingerprint key | StrongBox when the phone has it | The Keystore through `expo-secure-store`, which doesn't ask for StrongBox yet |
+| Fingerprint key | Released from the Keystore by the fingerprint itself (StrongBox when available); invalidated when a new fingerprint is enrolled | **Android's standard fingerprint prompt, then the key is read from secure storage** (owner's choice, 3 Dec 2026: simpler and more reliable across phones). Adding a fingerprint to the phone no longer switches fingerprint unlock off by itself |
+| Screenshot blocking | On | **Off while testing** (owner's choice, 3 Dec 2026), so problems can be screenshotted; a TODO in `apps/app/src/app/_layout.tsx` marks it to turn back on before release |
 | Backup of a different vault, on a phone that has one | Not specified | **A warning, then an option to replace this phone's vault** with the backup, opened with that backup's master password; offers to export the current vault first. The backup is written before the switch, the old vault's data is deleted after it, and fingerprint unlock turns off |
+| Copy button on a card in the list | Copies the password | **Copies everything** (owner's choice, 3 Dec 2026): the name, every filled-in field as "Label: value", and the notes. Each field still has its own copy button inside the entry |
+| Naming added fields | The field takes its kind's name | **Any name**: picking a kind asks for one (owner's choice, 3 Dec 2026); suggestions keep their own names |
+| Passphrase length | 4 to 8 words | **2 to 8 words** (owner's choice, 3 Dec 2026); the strength meter shows how weak 2 or 3 words are |
+| Clipboard clear | Cleared after 30 s | **Always cleared after 30 s, even if something else was copied since** (owner's choice, 3 Dec 2026), so it also works while Rahasya is in the background |
 | Backup reminder snooze | Not specified | A week |
 | Backup progress | The sync animation | A spinner on the button for now |
 | Dependency provenance check | — | `trustPolicy` is off for now (a legitimate package lacked provenance); the one-week release delay stays on |

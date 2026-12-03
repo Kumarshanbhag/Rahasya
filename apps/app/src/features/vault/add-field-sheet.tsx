@@ -1,4 +1,6 @@
-import { Icon, useTheme } from '@rahasya/ui';
+import { FIELD_LABEL_MAX } from '@rahasya/config';
+import { Button, Icon, TextField, useTheme } from '@rahasya/ui';
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { FIELD_TYPES, suggestionsFor } from './edit-draft';
 import { type FieldKind, isHidden, type Template } from './entry';
@@ -51,17 +53,72 @@ function Choice({ label, hidden, onPress }: { label: string; hidden: boolean; on
   );
 }
 
+/** Why a name can't be used for a new field, or nothing if it can. Names are compared ignoring case. */
+export function fieldNameProblem(name: string, existing: string[]) {
+  const trimmed = name.trim();
+  if (!trimmed) return 'Give the field a name';
+  if (trimmed.length > FIELD_LABEL_MAX) return `Use ${FIELD_LABEL_MAX} characters or fewer`;
+  if (existing.some((l) => l.toLowerCase() === trimmed.toLowerCase())) return `This entry already has a field called ${trimmed}`;
+  return undefined;
+}
+
 /**
  * Adding a field to an entry: the eight kinds of field, each marked hidden (masked, copied without showing) or
- * visible, and the extras people often add to this kind of entry.
+ * visible, and the extras people often add to this kind of entry. Picking a kind asks for the field's name, which
+ * can be anything ("Locker code", "Office Wi-Fi"); a suggestion comes already named.
  */
 export function AddFieldSheet({ visible, template, existing, onPick, onClose }: Props) {
   const suggestions = suggestionsFor(template, existing);
+  const [naming, setNaming] = useState<{ kind: FieldKind; hidden: boolean }>();
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string>();
+
+  const close = () => {
+    setNaming(undefined);
+    setError(undefined);
+    onClose();
+  };
+  const startNaming = (kind: FieldKind, label: string, hidden: boolean) => {
+    setNaming({ kind, hidden });
+    setName(label);
+    setError(undefined);
+  };
+  const add = () => {
+    const problem = fieldNameProblem(name, existing);
+    if (problem) return setError(problem);
+    onPick(name.trim(), naming!.kind);
+    setNaming(undefined);
+  };
+
+  if (naming) {
+    return (
+      <Sheet visible={visible} title="Name this field" onClose={close}>
+        <TextField
+          label="Field name"
+          value={name}
+          onChangeText={(v) => {
+            setName(v);
+            setError(undefined);
+          }}
+          error={error}
+          hint={naming.hidden ? 'Hidden: masked, and copied without showing it.' : 'Visible: shown in full.'}
+          autoCapitalize="sentences"
+          autoFocus
+          selectTextOnFocus
+          maxLength={FIELD_LABEL_MAX}
+          onSubmitEditing={add}
+        />
+        <Button title="Add this field" onPress={add} />
+        <Button title="Back" variant="link" onPress={() => setNaming(undefined)} />
+      </Sheet>
+    );
+  }
+
   return (
-    <Sheet visible={visible} title="Add field" onClose={onClose}>
+    <Sheet visible={visible} title="Add field" onClose={close}>
       <View className="flex-row flex-wrap justify-between gap-y-2.5">
         {FIELD_TYPES.map((t) => (
-          <Choice key={t.kind} label={t.label} hidden={t.hidden} onPress={() => onPick(t.label, t.kind)} />
+          <Choice key={t.kind} label={t.label} hidden={t.hidden} onPress={() => startNaming(t.kind, t.label, t.hidden)} />
         ))}
       </View>
       {suggestions.length > 0 && (

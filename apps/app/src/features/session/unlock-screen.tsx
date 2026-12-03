@@ -14,7 +14,7 @@ const PASSWORD_REASON: Partial<Record<FingerprintState | 'changed', string>> = {
   restarted: 'Your phone restarted, so enter your master password this time.',
   expired: 'It’s been a week since you typed your master password. Enter it to keep fingerprint unlock on.',
   'too-many': 'Too many fingerprint attempts. Enter your master password.',
-  changed: 'The fingerprints on this phone changed. Enter your master password, then turn fingerprint unlock on again in Settings.',
+  changed: 'Fingerprint unlock was reset on this phone. Enter your master password, then turn it on again in Settings.',
 };
 
 /**

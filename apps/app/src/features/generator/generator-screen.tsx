@@ -1,7 +1,7 @@
 import { GENERATOR, MOTION } from '@rahasya/config';
-import { generatePassword } from '@rahasya/crypto';
+import { generatePassphrase, generatePassword, type PassphraseOptions } from '@rahasya/crypto';
 import { CipherText, leave } from '@rahasya/motion';
-import { Button, Icon, Screen, StrengthMeter, useTheme } from '@rahasya/ui';
+import { Button, Icon, Screen, SegmentedControl, StrengthMeter, useTheme } from '@rahasya/ui';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Pressable, Switch, Text, View } from 'react-native';
@@ -20,6 +20,17 @@ const KINDS: [Kind, string][] = [
   ['symbols', 'Symbols'],
 ];
 const DEFAULTS: Options = { length: GENERATOR.defaultLength, upper: true, lower: true, digits: true, symbols: true, avoidLookalikes: false };
+
+type Mode = 'password' | 'passphrase';
+const MODES = [
+  { value: 'password', label: 'Password' },
+  { value: 'passphrase', label: 'Passphrase' },
+] as const satisfies readonly { value: Mode; label: string }[];
+const PHRASE_DEFAULTS: PassphraseOptions = { words: GENERATOR.defaultWords, digit: false, symbol: false };
+const WORD_COUNTS = Array.from({ length: GENERATOR.maxWords - GENERATOR.minWords + 1 }, (_, i) => {
+  const n = String(GENERATOR.minWords + i);
+  return { value: n, label: n };
+});
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -45,12 +56,16 @@ function Toggle({ label, value, disabled, onChange }: { label: string; value: bo
 
 /**
  * Making a strong password on this device: shown large, with its strength and how long guessing it would take.
- * Refresh makes another; length and the kinds of character are adjustable. Copy it, or take it into a new login.
+ * Refresh makes another. A password has an adjustable length and kinds of character; a passphrase is a few random
+ * words, easier to read and remember, with a number or special character added if a site asks for one. Copy it,
+ * or take it into a new login.
  * TODO(spec): "Use password" has no destination in the spec; it opens a new login with the password filled in.
  */
 export function GeneratorScreen() {
   const { color } = useTheme();
+  const [mode, setMode] = useState<Mode>('password');
   const [options, setOptions] = useState(DEFAULTS);
+  const [phrase, setPhrase] = useState(PHRASE_DEFAULTS);
   const [password, setPassword] = useState(() => generatePassword(DEFAULTS));
   // Refresh scrambles the password and locks it left to right; once settled, digits and symbols take the accent.
   const [plays, setPlays] = useState(0);
@@ -62,8 +77,19 @@ export function GeneratorScreen() {
     setPassword(generatePassword(merged));
   }
 
+  function changePhrase(next: Partial<PassphraseOptions>) {
+    const merged = { ...phrase, ...next };
+    setPhrase(merged);
+    setPassword(generatePassphrase(merged));
+  }
+
+  function switchMode(next: Mode) {
+    setMode(next);
+    setPassword(next === 'password' ? generatePassword(options) : generatePassphrase(phrase));
+  }
+
   function refresh() {
-    setPassword(generatePassword(options));
+    setPassword(mode === 'password' ? generatePassword(options) : generatePassphrase(phrase));
     setSettled(false);
     setPlays((p) => p + 1);
   }
@@ -81,6 +107,8 @@ export function GeneratorScreen() {
             Generator
           </Text>
         </View>
+
+        <SegmentedControl label="Kind" options={MODES} value={mode} onChange={switchMode} />
 
         <View className="min-h-28 justify-center rounded-card border border-surface-edge bg-surface px-5 py-6">
           {settled ? (
@@ -114,21 +142,41 @@ export function GeneratorScreen() {
           </View>
         </View>
 
-        <View className="gap-1">
-          <View className="flex-row items-center justify-between">
-            <Text className="font-body text-body text-foreground">Length</Text>
-            <Text className="font-heading text-label text-accent">{options.length} characters</Text>
-          </View>
-          <LengthSlider value={options.length} onChange={(length) => change({ length })} />
-        </View>
+        {mode === 'password' ? (
+          <>
+            <View className="gap-1">
+              <View className="flex-row items-center justify-between">
+                <Text className="font-body text-body text-foreground">Length</Text>
+                <Text className="font-heading text-label text-accent">{options.length} characters</Text>
+              </View>
+              <LengthSlider value={options.length} onChange={(length) => change({ length })} />
+            </View>
 
-        <View>
-          {KINDS.map(([kind, label]) => (
-            // The last kind left on can't be switched off: a password needs some characters to draw from.
-            <Toggle key={kind} label={label} value={options[kind]} disabled={options[kind] && kindsOn === 1} onChange={(on) => change({ [kind]: on })} />
-          ))}
-          <Toggle label="Avoid look-alikes" value={options.avoidLookalikes} onChange={(avoidLookalikes) => change({ avoidLookalikes })} />
-        </View>
+            <View>
+              {KINDS.map(([kind, label]) => (
+                // The last kind left on can't be switched off: a password needs some characters to draw from.
+                <Toggle key={kind} label={label} value={options[kind]} disabled={options[kind] && kindsOn === 1} onChange={(on) => change({ [kind]: on })} />
+              ))}
+              <Toggle label="Avoid look-alikes" value={options.avoidLookalikes} onChange={(avoidLookalikes) => change({ avoidLookalikes })} />
+            </View>
+          </>
+        ) : (
+          <>
+            <View className="gap-2">
+              <Text className="font-body text-body text-foreground">Number of words</Text>
+              <SegmentedControl
+                label="Number of words"
+                options={WORD_COUNTS}
+                value={String(phrase.words)}
+                onChange={(n) => changePhrase({ words: Number(n) })}
+              />
+            </View>
+            <View>
+              <Toggle label="Add a number" value={phrase.digit} onChange={(digit) => changePhrase({ digit })} />
+              <Toggle label="Add a special character" value={phrase.symbol} onChange={(symbol) => changePhrase({ symbol })} />
+            </View>
+          </>
+        )}
 
         <View className="gap-3">
           <Button title="Copy" variant="secondary" onPress={() => copySecret(password)} />

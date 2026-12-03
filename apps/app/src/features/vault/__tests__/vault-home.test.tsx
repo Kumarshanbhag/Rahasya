@@ -93,11 +93,12 @@ it('opens an entry', async () => {
   expect(router.push).toHaveBeenCalledWith('/entry/a');
 });
 
-it('copies a password straight from the list, without opening the entry', async () => {
+it('copies every label and value of an entry straight from the list, without opening it', async () => {
   await render(<VaultHome />);
-  expect(screen.queryByRole('button', { name: 'Copy password for Amazon' })).toBeNull();
-  await fireEvent.press(screen.getByRole('button', { name: 'Copy password for Netflix' }));
-  expect(copySecret).toHaveBeenCalledWith('hunter2');
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy all details of Netflix' }));
+  expect(copySecret).toHaveBeenCalledWith('Name: Netflix\nUsername: priya@example.com\nPassword: hunter2');
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy all details of Amazon' }));
+  expect(copySecret).toHaveBeenLastCalledWith('Name: Amazon\nUsername: priya.shop');
   expect(router.push).not.toHaveBeenCalled();
 });
 

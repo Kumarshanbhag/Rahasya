@@ -27,6 +27,8 @@ export const LOCKOUT = { maxTries: 5, waitMs: 30 * SECOND, maxWaitMs: 60 * MINUT
 export const FINGERPRINT = { maxFailures: 5, passwordEveryMs: 7 * DAY, bootToleranceMs: 60 * SECOND } as const;
 /** Unlock budget after Argon2id on a mid-range phone. */
 export const UNLOCK_BUDGET_MS = 1.5 * SECOND;
+/** Longest name a field can be given. */
+export const FIELD_LABEL_MAX = 40;
 /** Previous versions kept per entry. */
 export const PASSWORD_HISTORY_MAX = 10;
 /** Removed fields and edit history are kept this long. */
@@ -90,8 +92,8 @@ export const TOUCH_TARGET_PX = 44;
 
 /** Master password (setting up and changing it): a minimum length and a minimum strength score (0 to 4). */
 export const MASTER_PASSWORD = { minLength: 12, minScore: 3 } as const;
-/** Password generator length range. */
-export const GENERATOR = { minLength: 8, maxLength: 64, defaultLength: 18 } as const;
+/** Password generator length range, and how many words a passphrase can have. */
+export const GENERATOR = { minLength: 8, maxLength: 64, defaultLength: 18, minWords: 2, maxWords: 8, defaultWords: 5 } as const;
 
 /** Encryption: key derivation and the format every ciphertext blob uses. */
 export const CRYPTO = {

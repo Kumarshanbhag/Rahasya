@@ -18,7 +18,7 @@ export type SavedVault = {
   recoveryWrappedVaultKey?: string;
   recoveryChangedAt?: string;
   createdAt: string;
-  /** Fingerprint unlock is on: the vault key also sits in the Keystore, released only by a strong biometric. */
+  /** Fingerprint unlock is on: the vault key also sits in Android secure storage, read after a fingerprint check. */
   fingerprint: boolean;
   /** When the master password was last typed, and the phone's boot time then (unknown in a browser). */
   passwordTypedAt: number;
@@ -40,9 +40,9 @@ export type DeviceStore = {
 };
 
 /**
- * Fingerprint unlock. `store` puts the vault key in the Android Keystore behind a strong biometric; `release` asks
- * for a fingerprint and gives it back. Android throws the stored key away when a new fingerprint is enrolled
- * ('changed'). `confirm` only checks a fingerprint, before exporting or merging a backup.
+ * Fingerprint unlock. `store` checks a fingerprint, then keeps the vault key in Android secure storage; `release`
+ * checks a fingerprint and gives it back, or 'changed' if the stored key is gone (app data cleared), so the master
+ * password is needed. `confirm` only checks a fingerprint, before exporting or merging a backup.
  */
 export type Biometrics = {
   available(): Promise<boolean>;

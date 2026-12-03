@@ -7,6 +7,7 @@ import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { session, useSession } from '@/features/session';
+import { autoLockPaused, lastActiveAt, markActive } from './lock-pause';
 
 const MINUTE = 60_000;
 
@@ -34,27 +35,7 @@ export const useAutoLockSetting = create<AutoLockSetting>()(
   ),
 );
 
-let lastActive = Date.now();
-let paused = 0;
-
-/** Called on every tap, scroll or key press: the idle time starts again. */
-export const markActive = () => {
-  lastActive = Date.now();
-};
-
-/**
- * Keeps the vault open while something this app opened is in front of it, such as the system share sheet, which
- * sends the app to the background on Android.
- */
-export async function pauseAutoLock<T>(during: () => Promise<T>): Promise<T> {
-  paused++;
-  try {
-    return await during();
-  } finally {
-    paused--;
-    markActive();
-  }
-}
+export { markActive, pauseAutoLock } from './lock-pause';
 
 /** Locks like the Lock button does: the key is forgotten and the unlock screen shows "Locked". */
 export function lockVault() {
@@ -80,10 +61,10 @@ export function useAutoLock() {
     const grace = BACKGROUND_LOCK_MS[background];
     let leftAt = 0;
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
-    const idleTooLong = () => !paused && Date.now() - lastActive >= minutes * MINUTE;
+    const idleTooLong = () => !autoLockPaused() && Date.now() - lastActiveAt() >= minutes * MINUTE;
     const check = setInterval(() => idleTooLong() && lockVault(), AUTO_LOCK_CHECK_MS);
     const app = AppState.addEventListener('change', (state) => {
-      if (paused) return;
+      if (autoLockPaused()) return;
       if (state === 'background') {
         if (!grace) return lockVault();
         leftAt = Date.now();

@@ -81,8 +81,18 @@ export function blankEntry(template: Template): EntryData {
 /** The line under the entry's name in lists: its username or email. */
 export const subtitle = (entry: EntryData) => entry.fields.find((f) => (f.kind === 'text' || f.kind === 'email') && f.value)?.value;
 
-/** The password a list row's copy button copies. */
+/** The entry's main password: what security health checks. */
 export const mainSecret = (entry: EntryData) => entry.fields.find((f) => f.kind === 'secret' && f.value);
+
+/**
+ * Everything in an entry as text, one "Label: value" line each (the name, every filled-in field, the notes), for the
+ * list row's copy button, so a whole login or card can be pasted at once. Empty when there is nothing to copy.
+ */
+export function entryAsText(entry: EntryData) {
+  const lines = [`${TEMPLATES[entry.template].nameLabel}: ${entry.name}`, ...entry.fields.filter((f) => f.value).map((f) => `${f.label}: ${f.value}`)];
+  if (entry.notes.trim()) lines.push(`Notes: ${entry.notes.trim()}`);
+  return lines.length > 1 ? lines.join('\n') : '';
+}
 
 /** What gets encrypted and saved: the name trimmed, fields left empty dropped. */
 export const forSaving = (entry: EntryData): EntryData => ({
