@@ -3,7 +3,7 @@ import { MOTION } from '@rahasya/config';
 import { Button, GlassOrb, Screen, TextField, useTheme } from '@rahasya/ui';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { AppState, Text, View } from 'react-native';
 import { session, useSession } from '@/features/session';
 import type { FingerprintState } from './session';
 import { triesLeftMessage, waitMessage } from './messages';
@@ -56,12 +56,18 @@ export function UnlockScreen() {
     if (result === 'changed' || result === 'password') setNote(PASSWORD_REASON[result === 'changed' ? 'changed' : session.getState().fingerprint]);
   }
 
-  // The prompt opens by itself once, when the screen appears and a fingerprint is allowed.
+  // The prompt opens by itself once, when the screen appears and a fingerprint is allowed. The vault usually locks
+  // as the app is left, so this screen often appears behind other apps: then it waits until the app is back in front.
   const prompted = useRef(false);
   useEffect(() => {
     if (prompted.current || fingerprint !== 'ready') return;
-    prompted.current = true;
-    tryFingerprint();
+    const prompt = () => {
+      prompted.current = true;
+      tryFingerprint();
+    };
+    if (AppState.currentState === 'active') return prompt();
+    const back = AppState.addEventListener('change', (state) => state === 'active' && !prompted.current && prompt());
+    return () => back.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on arrival
   }, [fingerprint]);
 

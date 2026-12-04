@@ -1,6 +1,7 @@
 import { ready, toBase64 } from '@rahasya/crypto';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
+import { AppState } from 'react-native';
 import { biometrics } from '../fingerprint.native';
 import { autoLockPaused } from '../lock-pause';
 
@@ -54,6 +55,15 @@ it('shows one prompt at a time, keeping the vault from auto-locking while it is 
   expect(await second).toBe(true);
   expect(LocalAuthentication.authenticateAsync).toHaveBeenCalledTimes(2);
   expect(autoLockPaused()).toBe(false);
+});
+
+it('never asks while the app is in the background, where Android would drop the prompt and never answer', async () => {
+  const state = jest.replaceProperty(AppState, 'currentState', 'background');
+  expect(await biometrics.release()).toBe('cancelled');
+  expect(LocalAuthentication.authenticateAsync).not.toHaveBeenCalled();
+  state.restore();
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValueOnce(toBase64(new Uint8Array(32).fill(3)));
+  expect(await biometrics.release()).toEqual(new Uint8Array(32).fill(3));
 });
 
 it('turning it off removes the key, and any left by older builds', async () => {

@@ -12,3 +12,5 @@ require('react-native-gesture-handler/jestSetup');
 // The swipe-to-delete wrapper needs real animation-thread callbacks; in tests it simply renders its row (the same
 // delete is reachable as a screen-reader action, which is what the tests use).
 jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => ({ __esModule: true, default: ({ children }: { children: unknown }) => children }));
+// Tests run as if the app is in front of the person; tests about the background set it themselves.
+Object.defineProperty(require('react-native').AppState, 'currentState', { value: 'active', writable: true, configurable: true });

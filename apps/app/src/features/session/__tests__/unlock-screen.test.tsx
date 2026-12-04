@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { take } from '@rahasya/motion';
 import { router } from 'expo-router';
+import { AppState, type AppStateStatus } from 'react-native';
 import { UnlockFailed } from '../unlock-failed';
 import { UnlockScreen } from '../unlock-screen';
 
@@ -37,6 +38,20 @@ it('asks for the fingerprint straight away when it is allowed, and opens the vau
   await render(<UnlockScreen />);
   expect(mockFingerprint).toHaveBeenCalledTimes(1);
   expect(router.replace).toHaveBeenCalledWith('/');
+});
+
+it('locked while the app was left, waits until it is back in front to ask for the fingerprint', async () => {
+  mockState.fingerprint = 'ready';
+  mockFingerprint.mockResolvedValue('unlocked');
+  const state = jest.replaceProperty(AppState, 'currentState', 'background');
+  let changed!: (s: AppStateStatus) => void;
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_, listener) => ((changed = listener), { remove: jest.fn() }));
+  await render(<UnlockScreen />);
+  expect(mockFingerprint).not.toHaveBeenCalled();
+  state.restore();
+  await act(async () => changed('active'));
+  expect(mockFingerprint).toHaveBeenCalledTimes(1);
+  jest.mocked(AppState.addEventListener).mockRestore();
 });
 
 it('after a failed fingerprint, offers it again beside the master password', async () => {
