@@ -80,7 +80,7 @@ Always on, with no consent prompt (owner's choice: a personal project). Events g
 
 **Sending:** events wait on the phone and go out when Wi-Fi or mobile data is available, when the network comes back and when the app goes to the background. Events older than 5 days are dropped (Mixpanel ignores them), and at most 500 wait.
 
-**Setting it up:** copy `apps/app/.env.example` to `apps/app/.env` and fill in the development project's token and its region's server. For the APK built on GitHub, add the production project's token as the repository secret `MIXPANEL_TOKEN` and its server as the variable `MIXPANEL_SERVER_URL`. Without a token, analytics stays off.
+**Setting it up:** one Mixpanel project for now; every event's `build` property (dev, production) tells test use from real use. Copy `apps/app/.env.example` to `apps/app/.env` and fill in the project's token and its region's server. For the APK built on GitHub, add the same token as the repository secret `MIXPANEL_TOKEN` and the server as the variable `MIXPANEL_SERVER_URL`. Without a token, analytics stays off.
 
 ## How the encryption works
 
