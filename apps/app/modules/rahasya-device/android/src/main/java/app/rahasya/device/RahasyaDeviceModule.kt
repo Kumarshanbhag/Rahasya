@@ -3,6 +3,7 @@ package app.rahasya.device
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -41,6 +42,13 @@ class RahasyaDeviceModule : Module() {
     // which is how the app knows to ask for the master password instead of the fingerprint.
     Function("bootTime") {
       (System.currentTimeMillis() - SystemClock.elapsedRealtime()).toDouble()
+    }
+
+    // Whether the phone has a separate secure chip for keys (StrongBox, Android 9 and later). Only reported in the
+    // anonymous analytics, to learn how many phones could keep the vault's keys there.
+    Function("hasStrongBox") {
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
     }
 
     // Copies text marked as sensitive, so Android 13 and later never show it in the clipboard preview, and clears

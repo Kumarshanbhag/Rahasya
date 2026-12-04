@@ -19,8 +19,15 @@ export async function saveBackupFile(name: string, text: string) {
     }
     const file = folder.createFile(name, 'application/octet-stream');
     file.write(text);
-    return { readBack: await file.text() };
+    return { readBack: await file.text(), place: placeOf(folder.uri) };
   });
+}
+
+/** Where a folder from the system picker lives, told apart by the app that provides it (for analytics only). */
+export function placeOf(uri: string): 'drive' | 'downloads' | 'other' {
+  if (uri.includes('com.google.android.apps.docs')) return 'drive';
+  if (uri.includes('providers.downloads') || /primary(%3A|:)Download/i.test(uri)) return 'downloads';
+  return 'other';
 }
 
 /** Lets the person pick a backup file and reads it; null when they cancel. */

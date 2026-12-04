@@ -13,11 +13,13 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { session, useSession } from '@/features/session';
 import { markActive, useAutoLock } from '@/features/session/auto-lock';
+import { startAppAnalytics } from '@/lib/analytics';
 import { fonts } from '@/theme/fonts';
 import { useApplyTheme } from '@/theme/use-theme';
 
 SplashScreen.preventAutoHideAsync();
 session.getState().load();
+startAppAnalytics();
 
 const LAUNCHED_KEY = 'rahasya-launched';
 

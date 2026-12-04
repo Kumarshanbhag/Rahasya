@@ -1,3 +1,4 @@
+import { attemptNumber, track } from '@rahasya/analytics';
 import { BACKUP, CRYPTO, FINGERPRINT, LOCKOUT } from '@rahasya/config';
 import {
   createAccountKeys,
@@ -210,10 +211,12 @@ export function createSession({ device, biometrics, bootTime = () => null, kdfPa
           wipe(authKey);
           await keep(passwordTyped(v));
           set({ status: 'unlocked', vaultKey });
+          track('Vault unlocked', { method: 'master password' });
         } catch (e) {
           if (!(e instanceof WrongPasswordError)) throw e;
           // Past the free tries, each failure doubles the wait. Saved, so restarting the app doesn't reset it.
           const failedUnlocks = v.failedUnlocks + 1;
+          track('Unlock failed', { method: 'master password', attempt: attemptNumber(failedUnlocks) });
           const over = failedUnlocks - LOCKOUT.maxTries;
           const wait = over >= 0 ? Math.min(LOCKOUT.waitMs * 2 ** over, LOCKOUT.maxWaitMs) : 0;
           await keep({ ...v, failedUnlocks, waitUntil: wait ? now() + wait : 0 });
@@ -229,10 +232,12 @@ export function createSession({ device, biometrics, bootTime = () => null, kdfPa
           if (released instanceof Uint8Array && opensCheck(released, v.keyCheck)) {
             await keep({ ...v, failedFingerprints: 0 });
             set({ status: 'unlocked', vaultKey: released });
+            track('Vault unlocked', { method: 'fingerprint' });
             return 'unlocked';
           }
           if (released === 'cancelled') return 'cancelled';
           if (released === 'failed') {
+            track('Unlock failed', { method: 'fingerprint', attempt: attemptNumber(v.failedFingerprints + 1) });
             await keep({ ...v, failedFingerprints: v.failedFingerprints + 1 });
             return get().fingerprint === 'ready' ? 'failed' : 'password';
           }

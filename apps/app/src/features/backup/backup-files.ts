@@ -10,7 +10,7 @@ export async function saveBackupFile(name: string, text: string) {
   const link = Object.assign(document.createElement('a'), { href: url, download: name });
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  return { readBack: text };
+  return { readBack: text, place: 'downloads' as const };
 }
 
 export async function pickBackupFile() {

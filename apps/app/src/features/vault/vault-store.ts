@@ -1,3 +1,4 @@
+import { track } from '@rahasya/analytics';
 import { TRASH_RETENTION_MS } from '@rahasya/config';
 import { fromBase64, openJson, randomId, sealJson, toBase64 } from '@rahasya/crypto';
 import { createStore } from 'zustand/vanilla';
@@ -178,11 +179,13 @@ export function createVault({ disk, session, now = () => new Date() }: { disk: V
       async trash(id) {
         const { revision, deletedAt } = await changeItem(id, { deletedAt: now().toISOString() });
         update(id, { revision, deletedAt });
+        track('Entry deleted');
       },
 
       async restore(id) {
         const { revision } = await changeItem(id, { deletedAt: null });
         update(id, { revision, deletedAt: null });
+        track('Entry restored');
       },
 
       async purge(id) {

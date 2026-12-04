@@ -1,3 +1,4 @@
+import { changeRange, entryRange, track } from '@rahasya/analytics';
 import type { NightThemeId, ThemeMode } from '@rahasya/tokens';
 import Constants from 'expo-constants';
 import { session } from '@/features/session';
@@ -54,11 +55,14 @@ export async function exportBackup() {
   const written = await saveBackupFile(backupFileName(at), text);
   if (!written) return null;
   const entries = Object.keys(vault.items).length;
+  const exported = (checked: boolean) => track('Backup exported', { location: written.place, entry_range: entryRange(entries), checked });
   try {
     if (Object.keys(openBackup(checkBackup(written.readBack), vaultKey).vault.items).length !== entries) throw new Error();
   } catch {
+    exported(false);
     throw new BackupError('The saved file couldn’t be read back, so it may be incomplete. Try again, or choose another place.');
   }
+  exported(true);
   await session.getState().noteBackup(entries);
   return { entries };
 }
@@ -90,6 +94,7 @@ export async function updateFromBackup(backup: CheckedBackup) {
   const local = (await vaultDisk.read(saved.vaultId)) ?? { revision: 0, items: {}, groups: {}, labels: {} };
   const { vault, ...summary } = mergeVaults(local, incoming, vaultKey, new Date());
   await vaultDisk.write(saved.vaultId, vault);
+  track('Updated from backup', { added: changeRange(summary.added), updated: changeRange(summary.updated), trashed: changeRange(summary.removed) });
   await reloadVault();
   await session.getState().adoptRecoveryKey(backup.header);
   const passwordChanged = backup.header.passwordChangedAt > saved.passwordChangedAt && backup.header.wrappedVaultKey !== saved.wrappedVaultKey;
@@ -105,7 +110,14 @@ export const isOtherVault = (backup: CheckedBackup) => backup.header.vaultId !==
  * was; the old vault's data is deleted last. Fingerprint unlock is turned off: its key opened the old vault.
  */
 export async function replaceWithBackup(backup: CheckedBackup, password: string) {
-  const vaultKey = unlockBackup(backup, password);
+  const restored = (result: 'success' | 'failed checks' | 'wrong password') => track('Backup restored', { unlocked_with: 'master password', result });
+  let vaultKey: Uint8Array;
+  try {
+    vaultKey = unlockBackup(backup, password);
+  } catch (e) {
+    restored('wrong password');
+    throw e;
+  }
   const old = session.getState().savedVault().vaultId;
   try {
     const { vault, settings } = openBackup(backup, vaultKey);
@@ -114,8 +126,10 @@ export async function replaceWithBackup(backup: CheckedBackup, password: string)
     applySettings(settings);
   } catch (e) {
     if (session.getState().vaultKey !== vaultKey) wipe(vaultKey);
+    restored('failed checks');
     throw e;
   }
+  restored('success');
   if (old !== backup.header.vaultId) await vaultDisk.remove(old);
   useLabelFilter.getState().clear();
   await session.getState().noteBackup(backup.header.entryCount);

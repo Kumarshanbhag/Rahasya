@@ -131,3 +131,9 @@ export const BACKUP = {
   // TODO(spec): how long "snooze" puts off the backup reminder is not specified; a week for now.
   snoozeMs: 7 * DAY,
 } as const;
+/**
+ * Anonymous usage analytics: events wait on the phone while it is offline. Mixpanel ignores events older than five
+ * days, so older ones are dropped; the waiting list is capped so a long time offline can't fill the phone. Text
+ * values are kept short so nothing long (a pasted secret, say) can ride along.
+ */
+export const ANALYTICS = { maxAgeMs: 5 * DAY, maxQueued: 500, maxTextLength: 40 } as const;

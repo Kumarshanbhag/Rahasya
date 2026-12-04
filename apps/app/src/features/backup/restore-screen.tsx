@@ -1,3 +1,4 @@
+import { track } from '@rahasya/analytics';
 import { wipe } from '@rahasya/crypto';
 import { Button, Screen, StrengthMeter, TextField } from '@rahasya/ui';
 import { router } from 'expo-router';
@@ -48,23 +49,33 @@ export function RestoreScreen() {
       setStep('password');
     });
 
-  async function restoreWith(vaultKey: Uint8Array, replacement?: string) {
+  // Counts how restores go: which secret opened the backup, and whether it failed on that secret or on the file.
+  async function restoreWith(unlockedWith: 'master password' | 'recovery key', unlock: () => Uint8Array, replacement?: string) {
+    let vaultKey: Uint8Array;
+    try {
+      vaultKey = unlock();
+    } catch (e) {
+      track('Backup restored', { unlocked_with: unlockedWith, result: 'wrong password' });
+      throw e;
+    }
     try {
       await restoreBackup(backup!, vaultKey, replacement);
     } catch (e) {
       wipe(vaultKey);
+      track('Backup restored', { unlocked_with: unlockedWith, result: 'failed checks' });
       throw e;
     }
+    track('Backup restored', { unlocked_with: unlockedWith, result: 'success' });
     router.replace('/setup/fingerprint?after=restore');
   }
 
-  const withPassword = () => run(() => restoreWith(unlockBackup(backup!, password)));
+  const withPassword = () => run(() => restoreWith('master password', () => unlockBackup(backup!, password)));
 
   const withRecoveryKey = () =>
     run(async () => {
       if (strength.problem) throw new Error(strength.problem);
       if (confirm !== newPassword) throw new Error("The new passwords don't match");
-      await restoreWith(unlockBackupWithRecoveryKey(backup!, recoveryKey), newPassword);
+      await restoreWith('recovery key', () => unlockBackupWithRecoveryKey(backup!, recoveryKey), newPassword);
     });
 
   const header = backup?.header;

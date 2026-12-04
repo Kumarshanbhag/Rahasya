@@ -1,3 +1,4 @@
+import { track } from '@rahasya/analytics';
 import { GENERATOR } from '@rahasya/config';
 import { generatePassword } from '@rahasya/crypto';
 import { leave, Seal, take } from '@rahasya/motion';
@@ -38,12 +39,14 @@ export function AddEntryScreen({ onClose = goBack, groupId: given }: { onClose?:
   const [sealing, setSealing] = useState(false);
   const pending = useRef<{ saved?: string; sealed?: boolean }>({});
   const [generated, setGenerated] = useState(0);
+  const fromGenerator = useRef(false);
   const [entry, setEntry] = useState<EntryData>(() => {
     // Arriving from the generator's "Use password": the new login starts with that password.
     const start = blankEntry('login');
     const generated = take('generated');
     const password = start.fields.find((f) => f.kind === 'secret');
     if (generated && password) password.value = generated.password;
+    fromGenerator.current = !!generated;
     return start;
   });
   const [error, setError] = useState<string>();
@@ -80,6 +83,7 @@ export function AddEntryScreen({ onClose = goBack, groupId: given }: { onClose?:
     setSealing(true);
     try {
       const { id } = await save({ data: entry, groupId, labelIds });
+      track('Entry added', { template: entry.template, used_generator: fromGenerator.current || generated > 0 });
       pending.current.saved = id;
       leaveIfDone();
     } catch (e) {

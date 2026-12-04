@@ -30,7 +30,20 @@ type Shown = 'masked' | 'revealed' | 'hiding';
  * seconds: the letters scramble and decrypt one by one, and an underline counts the time down; hiding scrambles
  * them back into dots. Copy works without ever showing it.
  */
-export function SecretField({ label, value, onCopy, badge }: { label: string; value: string; onCopy: (value: string) => void; badge?: string }) {
+export function SecretField({
+  label,
+  value,
+  onCopy,
+  onReveal,
+  badge,
+}: {
+  label: string;
+  value: string;
+  onCopy: (value: string) => void;
+  /** Called each time it is shown. */
+  onReveal?: () => void;
+  badge?: string;
+}) {
   const { color } = useTheme();
   const reduced = useReduced();
   const [shown, setShown] = useState<Shown>('masked');
@@ -85,7 +98,10 @@ export function SecretField({ label, value, onCopy, badge }: { label: string; va
           <IconButton
             label={revealed ? `Hide ${label}` : `Show ${label}`}
             icon={revealed ? 'eyeOff' : 'eye'}
-            onPress={() => setShown(revealed ? 'hiding' : 'revealed')}
+            onPress={() => {
+              if (!revealed) onReveal?.();
+              setShown(revealed ? 'hiding' : 'revealed');
+            }}
             active={revealed}
           />
           <CopyButton label={`Copy ${label}`} onCopy={copy} />

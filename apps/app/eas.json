@@ -15,18 +15,12 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
-      },
-      "env": {
-        "RAHASYA_RELEASE": "1"
       }
     },
     "production": {
       "autoIncrement": true,
       "android": {
         "buildType": "apk"
-      },
-      "env": {
-        "RAHASYA_RELEASE": "1"
       }
     }
   }

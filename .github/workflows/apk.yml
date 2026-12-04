@@ -35,18 +35,20 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
 
-      # RAHASYA_RELEASE=1 makes it the offline build: no internet permission.
       - name: Generate the Android project
         working-directory: apps/app
-        env:
-          RAHASYA_RELEASE: '1'
         run: npx expo prebuild --platform android --clean --no-install
 
       # TODO: sign with Rahasya's own key from GitHub secrets before sharing APKs. Until then the release build is
       # signed with the Android debug key, which installs fine for testing but can't be updated by a properly
       # signed release later (Android would ask to uninstall first, which deletes the vault: back up before).
+      # Analytics goes to the production Mixpanel project: set the MIXPANEL_TOKEN secret and the MIXPANEL_SERVER_URL
+      # variable in the repository's settings. Without them the APK still builds, with analytics off.
       - name: Build the APK
         working-directory: apps/app/android
+        env:
+          EXPO_PUBLIC_MIXPANEL_TOKEN: ${{ secrets.MIXPANEL_TOKEN }}
+          EXPO_PUBLIC_MIXPANEL_SERVER_URL: ${{ vars.MIXPANEL_SERVER_URL }}
         run: ./gradlew assembleRelease --no-daemon
 
       - name: Name it and add its checksum

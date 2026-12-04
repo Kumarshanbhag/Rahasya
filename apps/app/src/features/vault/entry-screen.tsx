@@ -1,3 +1,4 @@
+import { track } from '@rahasya/analytics';
 import { Glide, leave, Rise, take } from '@rahasya/motion';
 import { avatarColour, Button, CopyButton, Icon, Screen, SecretField, useTheme } from '@rahasya/ui';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -5,7 +6,14 @@ import { useCallback, useState } from 'react';
 import { Linking, Pressable, Text, View } from 'react-native';
 import { useVault } from '@/features/vault';
 import { copySecret } from '@/lib/clipboard';
-import { type Field, isHidden, TEMPLATES } from './entry';
+import { type Field, type FieldKind, isHidden, TEMPLATES } from './entry';
+
+/** Copies a field's value, and counts the copy (only the kind of field, never its value). */
+function copyField(value: string, kind: FieldKind) {
+  copySecret(value);
+  track('Password copied', { field_type: kind });
+}
+const revealed = (kind: FieldKind) => () => track('Password revealed', { field_type: kind });
 import { groupPath } from './groups';
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
@@ -37,7 +45,7 @@ function VisibleField({ field, badge }: { field: Field; badge?: string }) {
             <Icon name="open" color={color.accent} size={18} />
           </Pressable>
         )}
-        <CopyButton label={`Copy ${field.label}`} onCopy={() => copySecret(field.value)} />
+        <CopyButton label={`Copy ${field.label}`} onCopy={() => copyField(field.value, field.kind)} />
       </View>
     </View>
   );
@@ -169,7 +177,13 @@ export function EntryScreen({ id: given, onClose = goBack, onEdit }: Props = {})
         {data.fields.map((field, i) => (
           <Rise key={field.id} index={i} delayMs={openedFrom ? 200 : 0}>
             {isHidden(field.kind) ? (
-              <SecretField label={field.label} value={field.value} onCopy={copySecret} badge={badgeFor(field.label)} />
+              <SecretField
+                label={field.label}
+                value={field.value}
+                onCopy={(v) => copyField(v, field.kind)}
+                onReveal={revealed(field.kind)}
+                badge={badgeFor(field.label)}
+              />
             ) : (
               <VisibleField field={field} badge={badgeFor(field.label)} />
             )}
@@ -183,7 +197,7 @@ export function EntryScreen({ id: given, onClose = goBack, onEdit }: Props = {})
               <Text selectable className="flex-1 py-2.5 font-body text-body text-foreground">
                 {data.notes}
               </Text>
-              <CopyButton label="Copy notes" onCopy={() => copySecret(data.notes)} />
+              <CopyButton label="Copy notes" onCopy={() => copyField(data.notes, 'note')} />
             </View>
           </View>
         ) : null}
@@ -196,7 +210,8 @@ export function EntryScreen({ id: given, onClose = goBack, onEdit }: Props = {})
                 key={`${past.fieldId}-${past.changedAt}`}
                 label={`${past.label}, changed ${day(past.changedAt)}`}
                 value={past.value}
-                onCopy={copySecret}
+                onCopy={(v) => copyField(v, 'secret')}
+                onReveal={revealed('secret')}
               />
             ))}
           </View>

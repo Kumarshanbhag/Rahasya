@@ -2,13 +2,13 @@
 
 Last updated: 2 December 2026
 
-Rahasya is now an **offline-only Android password manager** (version 2): no server, no account, fingerprint unlock, and encrypted backups to move the vault between phones. The status column says which artifacts match version 2 and which still describe the earlier server design.
+Rahasya is now an **offline Android password manager** (version 2): no server, no account, fingerprint unlock, and encrypted backups to move the vault between phones; its only network use is anonymous usage analytics. The status column says which artifacts match version 2 and which still describe the earlier server design.
 
 ## Documents
 
 | Artifact | What it holds | Status |
 | --- | --- | --- |
-| [PRD](https://claude.ai/artifact/2XA2w7ri7j2EVRv9AD8DvB) | Requirements FR-01 to FR-47, scope, metrics, phases R0 to R5, risks; section 11 lists what changed in version 2 | **Current (version 2)** |
+| [PRD](https://claude.ai/artifact/2XA2w7ri7j2EVRv9AD8DvB) | Requirements FR-01 to FR-48 (FR-48: analytics, section 12), scope, metrics, phases R0 to R5, risks; section 11 lists what changed in version 2 | **Current (version 2)** |
 | [Implementation spec for Claude Code](https://claude.ai/code/artifact/6461fb87-43b2-4f4f-b4d7-74b06650a085) | Tokens, components, motion, every screen, encryption, API and tasks | Outdated: describes the server design; needs the offline update |
 | [Design document](https://claude.ai/code/artifact/fc742efa-8030-471e-8326-dd9c828c72ab) | Themes, tokens, screens, animations (section 10), desktop (11), admin (12) | Partly outdated: sections 11 and 12 no longer apply |
 | [Build plan](https://claude.ai/code/artifact/4a891b3c-020d-4fde-8d4c-28771d0276f2) | Architecture, encryption, sprints, testing, risks | Outdated: describes the server design; needs the offline update |

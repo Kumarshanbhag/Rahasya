@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { leave } from '@rahasya/motion';
 import { router } from 'expo-router';
+import { track } from '@rahasya/analytics';
 import { copySecret } from '@/lib/clipboard';
 import { blankEntry } from '../entry';
 import { EntryScreen } from '../entry-screen';
@@ -53,6 +54,21 @@ it('copies the transaction PIN without showing it', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Copy Transaction PIN' }));
   expect(copySecret).toHaveBeenCalledWith('4821');
   expect(screen.queryByText('4821')).toBeNull();
+});
+
+it('counts copies and reveals by kind of field only, never with what is in it', async () => {
+  await render(<EntryScreen />);
+  jest.mocked(track).mockClear();
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy Password' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Show Transaction PIN' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy Net-banking username' }));
+  expect(jest.mocked(track).mock.calls).toEqual([
+    ['Password copied', { field_type: 'secret' }],
+    ['Password revealed', { field_type: 'pin' }],
+    ['Password copied', { field_type: 'text' }],
+  ]);
+  const sent = JSON.stringify(jest.mocked(track).mock.calls);
+  for (const value of ['Qv7#mR2!tL9x', '4821', 'priya.s84', 'HDFC', 'older password']) expect(sent).not.toContain(value);
 });
 
 it('copies a visible value too', async () => {

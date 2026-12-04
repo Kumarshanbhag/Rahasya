@@ -1,3 +1,4 @@
+import { track } from '@rahasya/analytics';
 import { type FieldChange, leave, Reseal, showToast } from '@rahasya/motion';
 import { avatarColour, Button, FieldRow, GlassOrb, Screen, TextField, useTheme } from '@rahasya/ui';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -83,6 +84,10 @@ export function EditEntryScreen({ id: given, onClose = goBack }: { id?: string; 
     setSaving(true);
     try {
       await save({ id: entry!.id, data: applyDraft(original, draft), groupId, labelIds });
+      track('Entry edited', {
+        fields_added: Math.min(99, fields.filter((f) => f.isNew && !f.removing && f.value.trim()).length),
+        fields_removed: Math.min(99, fields.filter((f) => f.removing && !f.isNew).length),
+      });
       pending.current.saved = true;
       finish();
     } catch (e) {

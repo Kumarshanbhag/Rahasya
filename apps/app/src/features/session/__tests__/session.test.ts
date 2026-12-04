@@ -1,3 +1,4 @@
+import { track } from '@rahasya/analytics';
 import { CRYPTO, FINGERPRINT, LOCKOUT, WRAPPED_KEY_BYTES } from '@rahasya/config';
 import { createAccountKeys, fromBase64, openWithRecoveryKey, ready, sealJson, toBase64 } from '@rahasya/crypto';
 import type { Biometrics, SavedVault } from '../device-store.types';
@@ -114,6 +115,27 @@ describe('unlocking with the master password', () => {
 });
 
 describe('fingerprint unlock', () => {
+  it('counts unlocks and failed tries by method and try number, never with the password', async () => {
+    const { session, biometrics } = await withFingerprint();
+    jest.mocked(track).mockClear();
+    biometrics.next = 'failed';
+    await session.getState().unlockWithFingerprint();
+    biometrics.next = null;
+    await session.getState().unlockWithFingerprint();
+    session.getState().lock();
+    await expect(session.getState().unlock('wrong password here')).rejects.toBeInstanceOf(UnlockFailed);
+    await expect(session.getState().unlock('wrong password here')).rejects.toBeInstanceOf(UnlockFailed);
+    await session.getState().unlock(PASSWORD);
+    expect(jest.mocked(track).mock.calls).toEqual([
+      ['Unlock failed', { method: 'fingerprint', attempt: '1' }],
+      ['Vault unlocked', { method: 'fingerprint' }],
+      ['Unlock failed', { method: 'master password', attempt: '1' }],
+      ['Unlock failed', { method: 'master password', attempt: '2' }],
+      ['Vault unlocked', { method: 'master password' }],
+    ]);
+    expect(JSON.stringify(jest.mocked(track).mock.calls)).not.toContain('wrong password here');
+  });
+
   async function withFingerprint() {
     const t = await withVault();
     await t.session.getState().setFingerprint(true);

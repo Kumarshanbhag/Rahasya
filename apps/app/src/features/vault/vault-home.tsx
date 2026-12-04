@@ -1,3 +1,4 @@
+import { track } from '@rahasya/analytics';
 import { BACKUP, MOTION } from '@rahasya/config';
 import { leave, Rise, showToast, SyncIndicator, take, VaultIris } from '@rahasya/motion';
 import { Button, EntryRow, GlassOrb, Icon, LabelChips, Screen, useTheme } from '@rahasya/ui';
@@ -150,6 +151,12 @@ export function VaultHome({ groupId }: { groupId?: string }) {
     refresh(false);
   }, [refresh]);
 
+  // Counted once each time the backup reminder appears.
+  const reminderShown = backupDue(lastBackup?.at, snoozedUntil) && Object.values(entries).some((e) => !e.deletedAt);
+  useEffect(() => {
+    if (reminderShown) track('Backup reminder', { action: 'shown' });
+  }, [reminderShown]);
+
   useEffect(() => {
     if (!savedId) return;
     const stop = setTimeout(() => setSavedId(undefined), 1500);
@@ -247,10 +254,24 @@ export function VaultHome({ groupId }: { groupId?: string }) {
                 : 'Your vault isn’t backed up yet. Back up so a lost phone doesn’t mean lost passwords.'}
             </Text>
             <View className="flex-row gap-4">
-              <Pressable accessibilityRole="button" onPress={() => router.push('/settings/backup')} className="min-h-11 justify-center">
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  track('Backup reminder', { action: 'backed up' });
+                  router.push('/settings/backup');
+                }}
+                className="min-h-11 justify-center"
+              >
                 <Text className="font-heading text-label text-accent">Back up now</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" onPress={() => snooze()} className="min-h-11 justify-center">
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  track('Backup reminder', { action: 'snoozed' });
+                  snooze();
+                }}
+                className="min-h-11 justify-center"
+              >
                 <Text className="font-heading text-label text-muted">Remind me later</Text>
               </Pressable>
             </View>
@@ -328,7 +349,14 @@ export function VaultHome({ groupId }: { groupId?: string }) {
                         if (avatar) leave('openedFrom', { id: item.id, icon: avatar });
                         router.push(`/entry/${item.id}`);
                       }}
-                      onCopy={details ? () => copySecret(details) : undefined}
+                      onCopy={
+                        details
+                          ? () => {
+                              copySecret(details);
+                              track('Password copied', { field_type: 'all' });
+                            }
+                          : undefined
+                      }
                       onDelete={() => deleteEntry(item.id, item.data.name)}
                     />
                   </Rise>

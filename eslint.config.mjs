@@ -26,6 +26,21 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
+    // Analytics is the app's only use of the network, and goes through track() from @rahasya/analytics.
+    ignores: ['packages/analytics/**'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: [{ name: 'mixpanel-react-native', message: 'Call track() from @rahasya/analytics.' }] }],
+      'no-restricted-globals': [
+        'error',
+        ...['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((name) => ({ name, message: 'Only @rahasya/analytics may use the network.' })),
+      ],
+      'no-restricted-properties': [
+        'error',
+        ...['globalThis', 'window', 'global', 'self'].map((object) => ({ object, property: 'fetch', message: 'Only @rahasya/analytics may use the network.' })),
+      ],
+    },
+  },
+  {
     files: ['**/__tests__/**', '**/*.test.{ts,tsx}', '**/jest.setup.ts'],
     languageOptions: { globals: globals.jest },
     rules: { '@typescript-eslint/no-require-imports': 'off' },

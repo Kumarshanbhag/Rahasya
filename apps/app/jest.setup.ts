@@ -14,3 +14,16 @@ require('react-native-gesture-handler/jestSetup');
 jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => ({ __esModule: true, default: ({ children }: { children: unknown }) => children }));
 // Tests run as if the app is in front of the person; tests about the background set it themselves.
 Object.defineProperty(require('react-native').AppState, 'currentState', { value: 'active', writable: true, configurable: true });
+// Analytics never goes out from tests. track() is a mock that fails the test on anything outside the tracking plan,
+// so every screen test also checks what it would send.
+jest.mock('@rahasya/analytics', () => {
+  const plan = jest.requireActual('@rahasya/analytics/src/events');
+  return {
+    ...plan,
+    startAnalytics: jest.fn(),
+    track: jest.fn((name: string, data?: Record<string, unknown>) => {
+      const problem = plan.eventProblem(name, data);
+      if (problem) throw new Error(`Analytics: ${problem}`);
+    }),
+  };
+});
