@@ -5,17 +5,19 @@ import { type EntryData, type Field, type FieldKind, isHidden, type Template } f
 export type DraftField = Field & { isNew?: boolean; removing?: boolean };
 export type Draft = { name: string; notes: string; fields: DraftField[] };
 
-/** The eight kinds of field that can be added, and whether each is hidden (masked, copy without showing). */
+/** The kinds of field that can be added, visible ones first, and whether each is hidden (masked, copy without showing). */
 export const FIELD_TYPES: { label: string; kind: FieldKind; hidden: boolean }[] = (
   [
     ['Text', 'text'],
-    ['Secret', 'secret'],
-    ['PIN', 'pin'],
-    ['Link', 'link'],
-    ['Email', 'email'],
-    ['2FA code', 'totp'],
+    ['Number', 'number'],
     ['Note', 'note'],
     ['Date', 'date'],
+    ['Email', 'email'],
+    ['Phone', 'phone'],
+    ['Link', 'link'],
+    ['Secret', 'secret'],
+    ['PIN', 'pin'],
+    ['2FA code', 'totp'],
   ] as const
 ).map(([label, kind]) => ({ label, kind, hidden: isHidden(kind) }));
 

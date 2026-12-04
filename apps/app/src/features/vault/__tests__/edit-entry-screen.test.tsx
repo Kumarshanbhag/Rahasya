@@ -192,3 +192,19 @@ it('moves fields up and down for screen readers and keyboards, counting it as a 
   await waitFor(() => expect(mockSave).toHaveBeenCalled());
   expect(saved().data.fields.map((f) => f.label)).toEqual(['Password', 'Username', 'Website']);
 });
+
+it('checks only what was changed, so an old value saved before the checks never blocks a save', async () => {
+  mockEntry.data.fields[2]!.value = 'my bank site';
+  await render(<EditEntryScreen />);
+  await fireEvent.changeText(screen.getByLabelText('Username'), 'priya2@example.com');
+  await fireEvent.press(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(mockSave).toHaveBeenCalled());
+});
+
+it('won’t save a changed value that is clearly wrong', async () => {
+  await render(<EditEntryScreen />);
+  await fireEvent.changeText(screen.getByLabelText('Website'), 'still not a site');
+  await fireEvent.press(screen.getByRole('button', { name: 'Save changes' }));
+  expect(screen.getByText('This doesn’t look like a web address')).toBeOnTheScreen();
+  expect(mockSave).not.toHaveBeenCalled();
+});

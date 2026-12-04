@@ -2,6 +2,8 @@ import { take } from '@rahasya/motion';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { copySecret } from '@/lib/clipboard';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { PASSPHRASE_DEFAULTS, PASSWORD_DEFAULTS, useGeneratorChoice } from '../generator-choice';
 import { GeneratorScreen } from '../generator-screen';
 
 const mockGenerate = jest.fn();
@@ -16,6 +18,7 @@ let n = 0;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  useGeneratorChoice.setState({ mode: 'password', password: PASSWORD_DEFAULTS, passphrase: PASSPHRASE_DEFAULTS });
   n = 0;
   mockGenerate.mockImplementation(() => `Kx9#vT2!mQ7$wR4&z${n++}`);
   mockPhrase.mockImplementation(() => `orbit-candle-mango-thunder-lilac${n++}`);
@@ -70,7 +73,7 @@ it('makes a passphrase of 5 words, then as many words as chosen, with a number a
 
   await fireEvent.press(screen.getByRole('radio', { name: '7' }));
   expect(mockPhrase).toHaveBeenLastCalledWith({ words: 7, digit: false, symbol: false });
-  await fireEvent(screen.getByLabelText('Add a number'), 'valueChange', true);
+  await fireEvent(screen.getByRole('switch', { name: 'Add a number' }), 'valueChange', true);
   await fireEvent(screen.getByLabelText('Add a special character'), 'valueChange', true);
   expect(mockPhrase).toHaveBeenLastCalledWith({ words: 7, digit: true, symbol: true });
 });
@@ -81,4 +84,17 @@ it('switching back to Password makes a password again', async () => {
   await fireEvent.press(screen.getByRole('radio', { name: 'Password' }));
   expect(screen.getByText('Length')).toBeOnTheScreen();
   expect(screen.getByLabelText('Generated password')).toHaveTextContent(/^Kx9#/);
+});
+
+it('remembers its settings on this phone for next time, but never the password', async () => {
+  await render(<GeneratorScreen />);
+  await fireEvent.press(screen.getByRole('radio', { name: 'Passphrase' }));
+  await fireEvent(screen.getByRole('switch', { name: 'Add a number' }), 'valueChange', true);
+  const stored = JSON.parse((await AsyncStorage.getItem('rahasya-generator'))!).state;
+  expect(stored).toEqual({ mode: 'passphrase', password: PASSWORD_DEFAULTS, passphrase: { ...PASSPHRASE_DEFAULTS, digit: true } });
+  expect(JSON.stringify(stored)).not.toMatch(/orbit|Kx9/);
+
+  await useGeneratorChoice.persist.rehydrate();
+  await render(<GeneratorScreen />);
+  expect(mockPhrase).toHaveBeenLastCalledWith({ ...PASSPHRASE_DEFAULTS, digit: true });
 });

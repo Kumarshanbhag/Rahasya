@@ -1,4 +1,4 @@
-import { track } from '@rahasya/analytics';
+import { EVENT, track } from '@rahasya/analytics';
 import { BACKUP, MOTION } from '@rahasya/config';
 import { leave, Rise, showToast, SyncIndicator, take, VaultIris } from '@rahasya/motion';
 import { Button, EntryRow, GlassOrb, Icon, LabelChips, Screen, useTheme } from '@rahasya/ui';
@@ -154,7 +154,7 @@ export function VaultHome({ groupId }: { groupId?: string }) {
   // Counted once each time the backup reminder appears.
   const reminderShown = backupDue(lastBackup?.at, snoozedUntil) && Object.values(entries).some((e) => !e.deletedAt);
   useEffect(() => {
-    if (reminderShown) track('Backup reminder', { action: 'shown' });
+    if (reminderShown) track(EVENT.BACKUP_REMINDER, { action: 'shown' });
   }, [reminderShown]);
 
   useEffect(() => {
@@ -257,7 +257,7 @@ export function VaultHome({ groupId }: { groupId?: string }) {
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
-                  track('Backup reminder', { action: 'backed up' });
+                  track(EVENT.BACKUP_REMINDER, { action: 'backed up' });
                   router.push('/settings/backup');
                 }}
                 className="min-h-11 justify-center"
@@ -267,7 +267,7 @@ export function VaultHome({ groupId }: { groupId?: string }) {
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
-                  track('Backup reminder', { action: 'snoozed' });
+                  track(EVENT.BACKUP_REMINDER, { action: 'snoozed' });
                   snooze();
                 }}
                 className="min-h-11 justify-center"
@@ -353,7 +353,7 @@ export function VaultHome({ groupId }: { groupId?: string }) {
                         details
                           ? () => {
                               copySecret(details);
-                              track('Password copied', { field_type: 'all' });
+                              track(EVENT.PASSWORD_COPIED, { field_type: 'all' });
                             }
                           : undefined
                       }

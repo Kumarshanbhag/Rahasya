@@ -1,4 +1,4 @@
-import { track } from '@rahasya/analytics';
+import { EVENT, track } from '@rahasya/analytics';
 import { Button, GlassOrb, Screen } from '@rahasya/ui';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -9,7 +9,7 @@ import { session } from '@/features/session';
 /** Setup is done: counts what was chosen along the way (never anything about the vault itself). */
 function setupDone(firstBackup: 'now' | 'later') {
   const saved = session.getState().savedVault();
-  track('Setup completed', {
+  track(EVENT.SETUP_COMPLETED, {
     recovery_key: saved.recoveryWrappedVaultKey ? 'created' : 'skipped',
     fingerprint: saved.fingerprint ? 'on' : 'off',
     first_backup: firstBackup,

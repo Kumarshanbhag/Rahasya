@@ -67,7 +67,7 @@ Always on, with no consent prompt (owner's choice: a personal project). Events g
 | Entry added | `template` (login, bank, card, wifi, note), `used_generator` (yes/no) |
 | Entry edited | `fields_added`, `fields_removed` (0 to 99) |
 | Entry deleted, Entry restored | none |
-| Password copied, Password revealed | `field_type` (text, secret, pin, link, email, totp, note, date; `all` for a list row's copy-everything button) |
+| Password copied, Password revealed | `field_type` (text, number, note, date, email, phone, link, secret, pin, totp; `all` for a list row's copy-everything button) |
 | Backup exported | `location` (drive, downloads, other), `entry_range` (0-50, 51-250, 251-1000, 1000+), `checked` (yes/no) |
 | Backup restored | `unlocked_with` (master password, recovery key), `result` (success, failed checks, wrong password) |
 | Updated from backup | `added`, `updated`, `trashed` (0, 1-10, 11-50, 51+) |

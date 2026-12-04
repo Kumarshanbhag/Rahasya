@@ -1,17 +1,17 @@
 import { GENERATOR, MOTION } from '@rahasya/config';
-import { generatePassphrase, generatePassword, type PassphraseOptions } from '@rahasya/crypto';
+import { generatePassphrase, generatePassword, type PassphraseOptions, type PasswordOptions } from '@rahasya/crypto';
 import { CipherText, leave } from '@rahasya/motion';
 import { Button, Icon, Screen, SegmentedControl, StrengthMeter, useTheme } from '@rahasya/ui';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, Pressable, Switch, Text, View } from 'react-native';
 import { GenerateButton, Redraw } from '@/features/vault/generate-button';
 import { copySecret } from '@/lib/clipboard';
 import { crackTimeOf, strengthOf } from '@/lib/password-strength';
+import { type GeneratorMode, useGeneratorChoice } from './generator-choice';
 import { LengthSlider } from './length-slider';
 
 type Kind = 'upper' | 'lower' | 'digits' | 'symbols';
-type Options = Record<Kind, boolean> & { length: number; avoidLookalikes: boolean };
 
 const KINDS: [Kind, string][] = [
   ['upper', 'Upper case'],
@@ -19,18 +19,16 @@ const KINDS: [Kind, string][] = [
   ['digits', 'Digits'],
   ['symbols', 'Symbols'],
 ];
-const DEFAULTS: Options = { length: GENERATOR.defaultLength, upper: true, lower: true, digits: true, symbols: true, avoidLookalikes: false };
-
-type Mode = 'password' | 'passphrase';
 const MODES = [
   { value: 'password', label: 'Password' },
   { value: 'passphrase', label: 'Passphrase' },
-] as const satisfies readonly { value: Mode; label: string }[];
-const PHRASE_DEFAULTS: PassphraseOptions = { words: GENERATOR.defaultWords, digit: false, symbol: false };
+] as const satisfies readonly { value: GeneratorMode; label: string }[];
 const WORD_COUNTS = Array.from({ length: GENERATOR.maxWords - GENERATOR.minWords + 1 }, (_, i) => {
   const n = String(GENERATOR.minWords + i);
   return { value: n, label: n };
 });
+
+const make = (m: GeneratorMode, o: PasswordOptions, p: PassphraseOptions) => (m === 'password' ? generatePassword(o) : generatePassphrase(p));
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -63,33 +61,34 @@ function Toggle({ label, value, disabled, onChange }: { label: string; value: bo
  */
 export function GeneratorScreen() {
   const { color } = useTheme();
-  const [mode, setMode] = useState<Mode>('password');
-  const [options, setOptions] = useState(DEFAULTS);
-  const [phrase, setPhrase] = useState(PHRASE_DEFAULTS);
-  const [password, setPassword] = useState(() => generatePassword(DEFAULTS));
+  // The settings are remembered on this phone; the password itself is made fresh each time.
+  const { mode, password: options, passphrase: phrase, set } = useGeneratorChoice();
+  const [password, setPassword] = useState(() => make(mode, options, phrase));
+  // Opened before the saved settings were read: make it again from them once they are.
+  useEffect(() => useGeneratorChoice.persist.onFinishHydration((saved) => setPassword(make(saved.mode, saved.password, saved.passphrase))), []);
   // Refresh scrambles the password and locks it left to right; once settled, digits and symbols take the accent.
   const [plays, setPlays] = useState(0);
   const [settled, setSettled] = useState(true);
 
-  function change(next: Partial<Options>) {
+  function change(next: Partial<PasswordOptions>) {
     const merged = { ...options, ...next };
-    setOptions(merged);
+    set({ password: merged });
     setPassword(generatePassword(merged));
   }
 
   function changePhrase(next: Partial<PassphraseOptions>) {
     const merged = { ...phrase, ...next };
-    setPhrase(merged);
+    set({ passphrase: merged });
     setPassword(generatePassphrase(merged));
   }
 
-  function switchMode(next: Mode) {
-    setMode(next);
-    setPassword(next === 'password' ? generatePassword(options) : generatePassphrase(phrase));
+  function switchMode(next: GeneratorMode) {
+    set({ mode: next });
+    setPassword(make(next, options, phrase));
   }
 
   function refresh() {
-    setPassword(mode === 'password' ? generatePassword(options) : generatePassphrase(phrase));
+    setPassword(make(mode, options, phrase));
     setSettled(false);
     setPlays((p) => p + 1);
   }

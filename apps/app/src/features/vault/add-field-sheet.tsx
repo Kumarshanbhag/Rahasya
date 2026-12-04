@@ -63,7 +63,7 @@ export function fieldNameProblem(name: string, existing: string[]) {
 }
 
 /**
- * Adding a field to an entry: the eight kinds of field, each marked hidden (masked, copied without showing) or
+ * Adding a field to an entry: the kinds of field, each marked hidden (masked, copied without showing) or
  * visible, and the extras people often add to this kind of entry. Picking a kind asks for the field's name, which
  * can be anything ("Locker code", "Office Wi-Fi"); a suggestion comes already named.
  */

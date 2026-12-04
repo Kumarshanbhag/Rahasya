@@ -1,4 +1,4 @@
-import { track } from '@rahasya/analytics';
+import { EVENT, track } from '@rahasya/analytics';
 import { type FieldChange, leave, Reseal, showToast } from '@rahasya/motion';
 import { avatarColour, Button, FieldRow, GlassOrb, Screen, TextField, useTheme } from '@rahasya/ui';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -8,6 +8,7 @@ import { useVault } from '@/features/vault';
 import { AddFieldButton, AddFieldSheet } from './add-field-sheet';
 import { applyDraft, changeSummary, type DraftField, draftChanges, dropIndex, isReordered, moveField, newField, rowState, startDraft } from './edit-draft';
 import { isHidden, TEMPLATES } from './entry';
+import { fieldInput, fieldProblem } from './field-input';
 import { PlacementFields } from './placement-fields';
 import { ReorderRow } from './reorder-row';
 
@@ -33,6 +34,8 @@ export function EditEntryScreen({ id: given, onClose = goBack }: { id?: string; 
   const [sheet, setSheet] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
   const [saving, setSaving] = useState(false);
+  // Field problems show once saving is tried, and clear as each is fixed.
+  const [checked, setChecked] = useState(false);
   // The page closes once the entry is saved and the update animation has played. The changes are captured when
   // Save is pressed: the vault replaces the entry with the saved version as soon as the save returns.
   const pending = useRef<{ saved?: boolean; sealed?: boolean; changes: FieldChange[] }>({ changes: [] });
@@ -63,6 +66,8 @@ export function EditEntryScreen({ id: given, onClose = goBack }: { id?: string; 
 
   const update = (fieldId: string, change: Partial<DraftField>) => setFields((list) => list.map((f) => (f.id === fieldId ? { ...f, ...change } : f)));
   const move = (from: number, to: number) => setFields((list) => moveField(list, from, to));
+  // Only what is typed now is checked: a value saved before these checks doesn't stop other changes being saved.
+  const problemOf = (field: DraftField) => (['new', 'edited'].includes(rowState(field, original)) ? fieldProblem(field) : undefined);
 
   function finish() {
     const { saved, sealed, changes: done } = pending.current;
@@ -79,12 +84,14 @@ export function EditEntryScreen({ id: given, onClose = goBack }: { id?: string; 
   async function submit() {
     if (!name.trim()) return setMessage({ text: 'Give this entry a name', error: true });
     if (!unsaved) return setMessage({ text: 'Nothing to save yet' });
+    setChecked(true);
+    if (fields.some(problemOf)) return setMessage({ text: 'Fix the fields marked above', error: true });
     setMessage(undefined);
     pending.current = { changes };
     setSaving(true);
     try {
       await save({ id: entry!.id, data: applyDraft(original, draft), groupId, labelIds });
-      track('Entry edited', {
+      track(EVENT.ENTRY_EDITED, {
         fields_added: Math.min(99, fields.filter((f) => f.isNew && !f.removing && f.value.trim()).length),
         fields_removed: Math.min(99, fields.filter((f) => f.removing && !f.isNew).length),
       });
@@ -131,9 +138,10 @@ export function EditEntryScreen({ id: given, onClose = goBack }: { id?: string; 
               <FieldRow
                 label={field.label}
                 value={field.value}
-                onChangeText={(value) => update(field.id, { value })}
+                {...fieldInput(field, (value) => update(field.id, { value }))}
                 state={rowState(field, original)}
                 secret={isHidden(field.kind)}
+                error={checked ? problemOf(field) : undefined}
                 // A field just added goes away at once; an existing one is only marked until the entry is saved.
                 onRemove={() => (field.isNew ? setFields((list) => list.filter((f) => f.id !== field.id)) : update(field.id, { removing: true }))}
                 onUndo={() => update(field.id, { removing: false })}

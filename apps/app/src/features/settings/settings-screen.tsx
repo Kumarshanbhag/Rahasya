@@ -1,4 +1,4 @@
-import { track } from '@rahasya/analytics';
+import { EVENT, track } from '@rahasya/analytics';
 import { spreadTheme } from '@rahasya/motion';
 import { type NightThemeId, type ThemeMode, themeFor, vaultThemes } from '@rahasya/tokens';
 import { Button, Screen, SegmentedControl, SettingsRow, SettingsSection, ThemeSwatch } from '@rahasya/ui';
@@ -68,7 +68,7 @@ export function SettingsScreen() {
       setNightTheme(next.nightTheme);
       setMode(next.mode);
     };
-    track('Theme changed', { theme: next.nightTheme, mode: next.mode });
+    track(EVENT.THEME_CHANGED, { theme: next.nightTheme, mode: next.mode });
     const target = themeFor({ ...next, systemScheme });
     if (target.id === onScreen.id) return apply();
     spreadTheme(origin, target.color.background, apply);

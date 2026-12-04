@@ -1,4 +1,4 @@
-import { track } from '@rahasya/analytics';
+import { EVENT, track } from '@rahasya/analytics';
 import { Glide, leave, Rise, take } from '@rahasya/motion';
 import { avatarColour, Button, CopyButton, Icon, Screen, SecretField, useTheme } from '@rahasya/ui';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -11,9 +11,9 @@ import { type Field, type FieldKind, isHidden, TEMPLATES } from './entry';
 /** Copies a field's value, and counts the copy (only the kind of field, never its value). */
 function copyField(value: string, kind: FieldKind) {
   copySecret(value);
-  track('Password copied', { field_type: kind });
+  track(EVENT.PASSWORD_COPIED, { field_type: kind });
 }
-const revealed = (kind: FieldKind) => () => track('Password revealed', { field_type: kind });
+const revealed = (kind: FieldKind) => () => track(EVENT.PASSWORD_REVEALED, { field_type: kind });
 import { groupPath } from './groups';
 
 const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));

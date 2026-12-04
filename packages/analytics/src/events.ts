@@ -23,29 +23,47 @@ export const changeRange = (n: number): (typeof CHANGE_RANGES)[number] => (n ===
 /** Which try this was, with the fifth and later counted together. */
 export const attemptNumber = (n: number) => (n >= 5 ? '5+' : String(Math.max(1, Math.floor(n)))) as '1' | '2' | '3' | '4' | '5+';
 
+/** Every event name. Screens call track(EVENT.VAULT_UNLOCKED, …) instead of retyping the text. */
+export const EVENT = {
+  SETUP_COMPLETED: 'Setup completed',
+  VAULT_UNLOCKED: 'Vault unlocked',
+  UNLOCK_FAILED: 'Unlock failed',
+  ENTRY_ADDED: 'Entry added',
+  ENTRY_EDITED: 'Entry edited',
+  ENTRY_DELETED: 'Entry deleted',
+  ENTRY_RESTORED: 'Entry restored',
+  PASSWORD_COPIED: 'Password copied',
+  PASSWORD_REVEALED: 'Password revealed',
+  BACKUP_EXPORTED: 'Backup exported',
+  BACKUP_RESTORED: 'Backup restored',
+  UPDATED_FROM_BACKUP: 'Updated from backup',
+  BACKUP_REMINDER: 'Backup reminder',
+  THEME_CHANGED: 'Theme changed',
+} as const;
+
 const unlockMethod = oneOf('fingerprint', 'master password');
 // 'all' is the copy button on a list row, which copies every field of the entry.
-const fieldType = oneOf('text', 'secret', 'pin', 'link', 'email', 'totp', 'note', 'date', 'all');
+const fieldType = oneOf('text', 'number', 'note', 'date', 'email', 'phone', 'link', 'secret', 'pin', 'totp', 'all');
 const changes = oneOf(...CHANGE_RANGES);
 
 export const EVENTS = {
-  'Setup completed': { recovery_key: oneOf('created', 'skipped'), fingerprint: oneOf('on', 'off'), first_backup: oneOf('now', 'later') },
-  'Vault unlocked': { method: unlockMethod },
-  'Unlock failed': { method: unlockMethod, attempt: oneOf('1', '2', '3', '4', '5+') },
-  'Entry added': { template: oneOf('login', 'bank', 'card', 'wifi', 'note'), used_generator: yesNo },
-  'Entry edited': { fields_added: upTo(99), fields_removed: upTo(99) },
-  'Entry deleted': {},
-  'Entry restored': {},
-  'Password copied': { field_type: fieldType },
-  'Password revealed': { field_type: fieldType },
-  'Backup exported': { location: oneOf('drive', 'downloads', 'other'), entry_range: oneOf(...ENTRY_RANGES), checked: yesNo },
-  'Backup restored': {
+  [EVENT.SETUP_COMPLETED]: { recovery_key: oneOf('created', 'skipped'), fingerprint: oneOf('on', 'off'), first_backup: oneOf('now', 'later') },
+  [EVENT.VAULT_UNLOCKED]: { method: unlockMethod },
+  [EVENT.UNLOCK_FAILED]: { method: unlockMethod, attempt: oneOf('1', '2', '3', '4', '5+') },
+  [EVENT.ENTRY_ADDED]: { template: oneOf('login', 'bank', 'card', 'wifi', 'note'), used_generator: yesNo },
+  [EVENT.ENTRY_EDITED]: { fields_added: upTo(99), fields_removed: upTo(99) },
+  [EVENT.ENTRY_DELETED]: {},
+  [EVENT.ENTRY_RESTORED]: {},
+  [EVENT.PASSWORD_COPIED]: { field_type: fieldType },
+  [EVENT.PASSWORD_REVEALED]: { field_type: fieldType },
+  [EVENT.BACKUP_EXPORTED]: { location: oneOf('drive', 'downloads', 'other'), entry_range: oneOf(...ENTRY_RANGES), checked: yesNo },
+  [EVENT.BACKUP_RESTORED]: {
     unlocked_with: oneOf('master password', 'recovery key'),
     result: oneOf('success', 'failed checks', 'wrong password'),
   },
-  'Updated from backup': { added: changes, updated: changes, trashed: changes },
-  'Backup reminder': { action: oneOf('shown', 'backed up', 'snoozed') },
-  'Theme changed': { theme: oneOf('glass-wallet', 'holographic'), mode: oneOf('light', 'dark', 'auto') },
+  [EVENT.UPDATED_FROM_BACKUP]: { added: changes, updated: changes, trashed: changes },
+  [EVENT.BACKUP_REMINDER]: { action: oneOf('shown', 'backed up', 'snoozed') },
+  [EVENT.THEME_CHANGED]: { theme: oneOf('glass-wallet', 'holographic'), mode: oneOf('light', 'dark', 'auto') },
 } as const satisfies Record<string, Record<string, Rule<unknown>>>;
 
 export type AnalyticsEvent = keyof typeof EVENTS;

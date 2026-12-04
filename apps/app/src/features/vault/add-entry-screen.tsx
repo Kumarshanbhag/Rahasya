@@ -1,11 +1,11 @@
-import { track } from '@rahasya/analytics';
-import { GENERATOR } from '@rahasya/config';
+import { EVENT, track } from '@rahasya/analytics';
 import { generatePassword } from '@rahasya/crypto';
 import { leave, Seal, take } from '@rahasya/motion';
 import { avatarColour, Button, GlassOrb, Icon, Screen, StrengthMeter, TextField, useTheme } from '@rahasya/ui';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useGeneratorChoice } from '@/features/generator/generator-choice';
 import { useVault } from '@/features/vault';
 import { GenerateButton, Redraw } from './generate-button';
 import { strengthOf } from '@/lib/password-strength';
@@ -13,6 +13,7 @@ import { blankEntry, type EntryData, type Field, isHidden, type Template, TEMPLA
 import { PlacementFields } from './placement-fields';
 import { AddFieldButton, AddFieldSheet } from './add-field-sheet';
 import { newField } from './edit-draft';
+import { fieldInput, fieldProblem } from './field-input';
 
 /** Fields a password generator makes sense for. A card number or recovery code is hidden too, but never generated. */
 const isPassword = (field: Field) => field.kind === 'secret' && /password/i.test(field.label);
@@ -50,6 +51,8 @@ export function AddEntryScreen({ onClose = goBack, groupId: given }: { onClose?:
     return start;
   });
   const [error, setError] = useState<string>();
+  // Field problems show once saving is tried, and clear as each is fixed.
+  const [checked, setChecked] = useState(false);
   const [saving, setSaving] = useState(false);
   const template = TEMPLATES[entry.template];
 
@@ -77,13 +80,15 @@ export function AddEntryScreen({ onClose = goBack, groupId: given }: { onClose?:
 
   async function submit() {
     if (!entry.name.trim()) return setError('Give this entry a name');
+    setChecked(true);
+    if (entry.fields.some((f) => fieldProblem(f))) return setError('Fix the fields marked above');
     setError(undefined);
     setSaving(true);
     pending.current = {};
     setSealing(true);
     try {
       const { id } = await save({ data: entry, groupId, labelIds });
-      track('Entry added', { template: entry.template, used_generator: fromGenerator.current || generated > 0 });
+      track(EVENT.ENTRY_ADDED, { template: entry.template, used_generator: fromGenerator.current || generated > 0 });
       pending.current.saved = id;
       leaveIfDone();
     } catch (e) {
@@ -130,9 +135,9 @@ export function AddEntryScreen({ onClose = goBack, groupId: given }: { onClose?:
               <TextField
                 label={field.label}
                 value={field.value}
-                onChangeText={(value) => setField(field.id, value)}
+                {...fieldInput(field, (value) => setField(field.id, value))}
                 secret={isHidden(field.kind)}
-                keyboardType={field.kind === 'pin' ? 'number-pad' : field.kind === 'link' ? 'url' : field.kind === 'email' ? 'email-address' : 'default'}
+                error={checked ? fieldProblem(field) : undefined}
                 trailing={
                   <Pressable
                     accessibilityRole="button"
@@ -156,10 +161,8 @@ export function AddEntryScreen({ onClose = goBack, groupId: given }: { onClose?:
                   <GenerateButton
                     label={field.label}
                     onPress={() => {
-                      setField(
-                        field.id,
-                        generatePassword({ length: GENERATOR.defaultLength, upper: true, lower: true, digits: true, symbols: true, avoidLookalikes: false }),
-                      );
+                      // The generator's remembered settings: length and kinds of character.
+                      setField(field.id, generatePassword(useGeneratorChoice.getState().password));
                       setGenerated((n) => n + 1);
                     }}
                   />

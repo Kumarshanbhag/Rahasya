@@ -1,4 +1,4 @@
-import { changeRange, entryRange, track } from '@rahasya/analytics';
+import { changeRange, entryRange, EVENT, track } from '@rahasya/analytics';
 import type { NightThemeId, ThemeMode } from '@rahasya/tokens';
 import Constants from 'expo-constants';
 import { session } from '@/features/session';
@@ -55,7 +55,7 @@ export async function exportBackup() {
   const written = await saveBackupFile(backupFileName(at), text);
   if (!written) return null;
   const entries = Object.keys(vault.items).length;
-  const exported = (checked: boolean) => track('Backup exported', { location: written.place, entry_range: entryRange(entries), checked });
+  const exported = (checked: boolean) => track(EVENT.BACKUP_EXPORTED, { location: written.place, entry_range: entryRange(entries), checked });
   try {
     if (Object.keys(openBackup(checkBackup(written.readBack), vaultKey).vault.items).length !== entries) throw new Error();
   } catch {
@@ -94,7 +94,7 @@ export async function updateFromBackup(backup: CheckedBackup) {
   const local = (await vaultDisk.read(saved.vaultId)) ?? { revision: 0, items: {}, groups: {}, labels: {} };
   const { vault, ...summary } = mergeVaults(local, incoming, vaultKey, new Date());
   await vaultDisk.write(saved.vaultId, vault);
-  track('Updated from backup', { added: changeRange(summary.added), updated: changeRange(summary.updated), trashed: changeRange(summary.removed) });
+  track(EVENT.UPDATED_FROM_BACKUP, { added: changeRange(summary.added), updated: changeRange(summary.updated), trashed: changeRange(summary.removed) });
   await reloadVault();
   await session.getState().adoptRecoveryKey(backup.header);
   const passwordChanged = backup.header.passwordChangedAt > saved.passwordChangedAt && backup.header.wrappedVaultKey !== saved.wrappedVaultKey;
@@ -110,7 +110,7 @@ export const isOtherVault = (backup: CheckedBackup) => backup.header.vaultId !==
  * was; the old vault's data is deleted last. Fingerprint unlock is turned off: its key opened the old vault.
  */
 export async function replaceWithBackup(backup: CheckedBackup, password: string) {
-  const restored = (result: 'success' | 'failed checks' | 'wrong password') => track('Backup restored', { unlocked_with: 'master password', result });
+  const restored = (result: 'success' | 'failed checks' | 'wrong password') => track(EVENT.BACKUP_RESTORED, { unlocked_with: 'master password', result });
   let vaultKey: Uint8Array;
   try {
     vaultKey = unlockBackup(backup, password);

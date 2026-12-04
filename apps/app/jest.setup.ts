@@ -27,3 +27,5 @@ jest.mock('@rahasya/analytics', () => {
     }),
   };
 });
+// Android's calendar is native; tests check what the field asks it for.
+jest.mock('@react-native-community/datetimepicker', () => ({ DateTimePickerAndroid: { open: jest.fn(), dismiss: jest.fn() } }));

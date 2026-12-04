@@ -1,7 +1,7 @@
 import { PASSWORD_HISTORY_MAX } from '@rahasya/config';
 
 /** What a field holds. Hidden kinds are masked until revealed and can be copied without being shown. */
-export type FieldKind = 'text' | 'secret' | 'pin' | 'link' | 'email' | 'totp' | 'note' | 'date';
+export type FieldKind = 'text' | 'number' | 'note' | 'date' | 'email' | 'phone' | 'link' | 'secret' | 'pin' | 'totp';
 export type Field = { id: string; label: string; kind: FieldKind; value: string };
 export type Template = 'login' | 'bank' | 'card' | 'wifi' | 'note';
 type PastValue = { fieldId: string; label: string; value: string; changedAt: string };

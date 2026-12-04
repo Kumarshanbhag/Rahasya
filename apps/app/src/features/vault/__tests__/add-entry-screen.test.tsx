@@ -167,3 +167,23 @@ it('offers Generate and a strength bar on password fields only, not on a card nu
   expect(screen.queryByRole('button', { name: /^Generate/ })).toBeNull();
   expect(screen.queryByRole('progressbar', { name: 'Password strength' })).toBeNull();
 });
+
+it('won’t save a field that is clearly wrong, and says which', async () => {
+  await render(<AddEntryScreen />);
+  await fireEvent.changeText(screen.getByLabelText('Name'), 'Mail');
+  await fireEvent.changeText(screen.getByLabelText('Website'), 'not a site');
+  await fireEvent.press(screen.getByRole('button', { name: 'Save to vault' }));
+  expect(mockSave).not.toHaveBeenCalled();
+  expect(screen.getByText('This doesn’t look like a web address')).toBeOnTheScreen();
+  await fireEvent.changeText(screen.getByLabelText('Website'), 'mail.example.com');
+  expect(screen.queryByText('This doesn’t look like a web address')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Save to vault' }));
+  expect(valueOf(saved(), 'Website')).toBe('mail.example.com');
+});
+
+it('a card’s expiry is typed as MM/YY', async () => {
+  await render(<AddEntryScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Card' }));
+  await fireEvent.changeText(screen.getByLabelText('Expiry'), '0829');
+  expect(screen.getByLabelText('Expiry')).toHaveDisplayValue('08/29');
+});

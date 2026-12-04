@@ -1,4 +1,4 @@
-import { track } from '@rahasya/analytics';
+import { EVENT, track } from '@rahasya/analytics';
 import { wipe } from '@rahasya/crypto';
 import { Button, Screen, StrengthMeter, TextField } from '@rahasya/ui';
 import { router } from 'expo-router';
@@ -55,17 +55,17 @@ export function RestoreScreen() {
     try {
       vaultKey = unlock();
     } catch (e) {
-      track('Backup restored', { unlocked_with: unlockedWith, result: 'wrong password' });
+      track(EVENT.BACKUP_RESTORED, { unlocked_with: unlockedWith, result: 'wrong password' });
       throw e;
     }
     try {
       await restoreBackup(backup!, vaultKey, replacement);
     } catch (e) {
       wipe(vaultKey);
-      track('Backup restored', { unlocked_with: unlockedWith, result: 'failed checks' });
+      track(EVENT.BACKUP_RESTORED, { unlocked_with: unlockedWith, result: 'failed checks' });
       throw e;
     }
-    track('Backup restored', { unlocked_with: unlockedWith, result: 'success' });
+    track(EVENT.BACKUP_RESTORED, { unlocked_with: unlockedWith, result: 'success' });
     router.replace('/setup/fingerprint?after=restore');
   }
 

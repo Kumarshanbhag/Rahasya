@@ -84,16 +84,18 @@ describe('saving the draft', () => {
 });
 
 describe('what can be added and removed', () => {
-  it('offers the eight field types, each hidden or visible', () => {
+  it('offers the field types, visible ones first', () => {
     expect(FIELD_TYPES.map((t) => [t.label, t.hidden])).toEqual([
       ['Text', false],
-      ['Secret', true],
-      ['PIN', true],
-      ['Link', false],
-      ['Email', false],
-      ['2FA code', true],
+      ['Number', false],
       ['Note', false],
       ['Date', false],
+      ['Email', false],
+      ['Phone', false],
+      ['Link', false],
+      ['Secret', true],
+      ['PIN', true],
+      ['2FA code', true],
     ]);
   });
 
